@@ -20,6 +20,7 @@ import { LanguagePicker, Recorder, Readout, message, post } from "./controls";
 import type { Comparison } from "../lib/compare";
 import type { Language } from "../lib/languages";
 import { issues, summary, type Row } from "../lib/summary";
+import { Evidence } from "./jobs";
 
 const sides = ["a", "b"] as const;
 type Side = (typeof sides)[number];
@@ -172,6 +173,10 @@ export default function Home() {
                       <Recorder
                         language={people[side].language}
                         onText={(text) => append(side, text)}
+                      />
+                      <Evidence
+                        language={people[side].language}
+                        add={(text) => append(side, text)}
                       />
                     </div>
                     <small>
