@@ -1,0 +1,109 @@
+import { chromium, expect } from "@playwright/test";
+import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+async function main() {
+  const wav = resolve(".local/en.wav");
+  if (!existsSync(wav))
+    throw Error("Run npm run languages -- en to generate the test recording.");
+  const browser = await chromium.launch({
+    args: [
+      "--use-fake-ui-for-media-stream",
+      "--use-fake-device-for-media-stream",
+      "--use-file-for-fake-audio-capture=" + wav,
+    ],
+  });
+  try {
+    const page = await browser.newPage({ permissions: ["microphone"] });
+    const requests: string[] = [];
+    page.on("response", (r) => {
+      const path = new URL(r.url()).pathname;
+      if (path.startsWith("/api/")) {
+        requests.push(path);
+        console.log(path, r.status());
+      }
+    });
+    await page.goto(process.argv[2] || "http://localhost:3000");
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const stop = async () => {
+      await expect(button("Stop recording")).toBeVisible({ timeout: 12000 });
+      await page.waitForTimeout(3550);
+      await button("Stop recording").click();
+    };
+    await button("Record").first().click();
+    await stop();
+    await expect(page.getByLabel("Participant A submission")).not.toHaveValue(
+      "",
+      { timeout: 40000 },
+    );
+    expect(requests).toEqual(["/api/recording"]);
+    await button("Document").first().click();
+    const quote = await browser.newPage();
+    await quote.setContent(
+      '<h1>Quotation</h1><p style="font-size:32px">20 chairs. Total INR 5000. Friday delivery.</p>',
+    );
+    await page
+      .getByLabel("Document file")
+      .setInputFiles({
+        name: "quotation.pdf",
+        mimeType: "application/pdf",
+        buffer: await quote.pdf(),
+      });
+    await button("Read document").click();
+    await expect(page.getByLabel("Document text")).toHaveValue(/5000/, {
+      timeout: 100000,
+    });
+    await button("Add evidence").click();
+    await expect(page.getByLabel("Participant A submission")).toHaveValue(
+      /Document evidence/,
+    );
+    await page
+      .getByLabel("Participant B submission")
+      .fill("20 chairs for 6000 rupees with delivery on Friday.");
+    await button("Compare versions").click();
+    await expect(button("Dictate correction").first()).toBeVisible({
+      timeout: 100000,
+    });
+    await button("Dictate correction").first().click();
+    await stop();
+    const field = page.getByLabel("Spoken correction");
+    await expect(field).toBeVisible({ timeout: 45000 });
+    const value = await field.inputValue();
+    await button("Apply").click();
+    await expect(
+      page.getByRole("textbox", { name: /Agreed/ }).first(),
+    ).toHaveValue(value);
+    expect(requests).not.toContain("/api/dub");
+    expect(requests.some((s) => s.startsWith("/api/voice"))).toBe(false);
+    await button("Edit submissions").click();
+    await page.getByText("Translate My Recording", { exact: true }).click();
+    await page.getByLabel("Recording for dubbing").setInputFiles(wav);
+    await expect(button("Translate recording")).toBeDisabled();
+    await page.getByRole("checkbox").check();
+    await expect(button("Translate recording")).toBeEnabled();
+    if (process.argv.includes("--dub")) {
+      await button("Translate recording").click();
+      await expect(
+        page.getByRole("link", { name: "Open translated audio" }),
+      ).toBeVisible({ timeout: 320000 });
+      await expect
+        .poll(
+          () =>
+            page
+              .locator("audio")
+              .evaluate((e) => (e as HTMLAudioElement).readyState),
+          { timeout: 30000 },
+        )
+        .toBeGreaterThanOrEqual(2);
+    }
+    console.log(
+      "Microphone, transcription, document evidence, dictation and permission checks passed",
+    );
+  } finally {
+    await browser.close();
+  }
+}
+main().catch((e) => {
+  console.error(e.message.slice(0, 550));
+  process.exitCode = 1;
+});

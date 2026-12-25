@@ -539,3 +539,42 @@ audio {
 .attachment p {
   font-size: 14px;
 }
+.dub {
+  padding: 16px 20px;
+}
+.dub summary {
+  font-weight: 650;
+}
+.dub summary svg {
+  vertical-align: middle;
+  margin: 0 8px;
+}
+.dub .attachment,
+.dub button {
+  margin-top: 14px;
+}
+.mediator {
+  margin: 22px 0;
+}
+.mediator p {
+  font-size: 14px;
+}
+a {
+  color: var(--green);
+}
+@media (max-width: 450px) {
+  .person .quiet {
+    font-size: 13px;
+    gap: 4px;
+    padding: 4px;
+  }
+  .tools .actions {
+    gap: 2px;
+  }
+  .tools {
+    gap: 2px;
+  }
+  .tools svg {
+    width: 16px;
+  }
+}

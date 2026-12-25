@@ -16,5 +16,5 @@ export function issues(rows: Row[]) {
     .join("\n");
 }
 export function summary(rows: Row[]) {
-  return rows.map((t) => t.topic + " — " + t.value.trim() + ".").join("\n");
+  return rows.map((t) => t.topic + " – " + t.value.trim() + ".").join("\n");
 }

@@ -92,6 +92,7 @@ export function Recorder({
       const body = new FormData();
       body.set("language", language);
       body.set("file", file);
+      body.set("permission", "yes");
       body.set("mode", dictate ? "dictate" : "speech");
       const result = await (await post("recording", body)).json();
       if (dictate) {
@@ -186,7 +187,13 @@ export function Recorder({
             accept="audio/*"
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) void send(file);
+              if (
+                file &&
+                window.confirm(
+                  "Do you have permission to send this recording to Sarvam for transcription?",
+                )
+              )
+                void send(file);
               e.target.value = "";
             }}
           />
@@ -248,6 +255,7 @@ export function Readout({
   const [playing, setPlaying] = useState(false);
   const [audio, save] = useState<string[]>([]);
   const urls = useRef<string[]>([]);
+  const playback = useRef<AbortController | null>(null);
   const output = language === "en" ? text : translated;
   useEffect(() => {
     const controller = new AbortController();
@@ -267,11 +275,16 @@ export function Readout({
     }
     return () => {
       controller.abort();
+      playback.current?.abort();
       urls.current.forEach((url) => URL.revokeObjectURL(url));
       urls.current = [];
     };
   }, [language, text]);
   const play = async () => {
+    const ctrl = new AbortController();
+    playback.current = ctrl;
+    for (const url of urls.current) URL.revokeObjectURL(url);
+    urls.current = [];
     fail("");
     setPlaying(true);
     try {
@@ -279,15 +292,16 @@ export function Readout({
         output.match(/[\s\S]{1,2300}(?:\s|$)|[\s\S]{1,2300}/gu) || [];
       for (const segment of segments) {
         const blob = await (
-          await post("speak", { text: segment, language })
+          await post("speak", { text: segment, language }, ctrl.signal)
         ).blob();
+        if (ctrl.signal.aborted) return;
         urls.current.push(URL.createObjectURL(blob));
       }
       save([...urls.current]);
     } catch (e) {
-      fail(message(e));
+      if (!ctrl.signal.aborted) fail(message(e));
     } finally {
-      setPlaying(false);
+      if (!ctrl.signal.aborted) setPlaying(false);
     }
   };
   return (

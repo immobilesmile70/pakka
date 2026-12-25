@@ -23,10 +23,15 @@ export function sarvam() {
 const traffic = new Map<string, { count: number; until: number }>();
 function guard(req: Request, limit: number) {
   const origin = req.headers.get("origin");
+  const sdkRequest =
+    req.method === "GET" &&
+    req.headers.get("sec-fetch-site") === "same-origin" &&
+    req.headers.get("x-pakka-voice") === "call";
   if (
-    !origin ||
-    origin === "null" ||
-    new URL(origin).host !== req.headers.get("host")
+    !sdkRequest &&
+    (!origin ||
+      origin === "null" ||
+      new URL(origin).host !== req.headers.get("host"))
   )
     throw new Problem("Use this feature from PAKKA.", 403);
   if (Number(req.headers.get("content-length")) > 4200000)

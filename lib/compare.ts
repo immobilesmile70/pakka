@@ -100,7 +100,7 @@ Now use ONLY the actual submissions below.`,
         (row) =>
           row.a === t.a &&
           row.b === t.b &&
-          (!row.a || !row.b || row.topic === t.topic),
+          row.topic.toLowerCase() === t.topic.toLowerCase(),
       ) === i,
   );
 }
