@@ -56,16 +56,16 @@ async function main() {
     await expect(page.getByLabel("Participant A submission")).toHaveValue(
       /Document evidence/,
     );
-    await button("Seal & pass to B").click();
-    await button("I’m Participant B").click();
+    await button("Next: Participant B").click();
     await page
       .getByLabel("Participant B submission")
       .fill("20 chairs for 6000 rupees with delivery on Friday.");
+    await button("Review both sides").click();
     const comparison = page.waitForResponse(
       (r) => r.url().endsWith("/api/compare"),
       { timeout: 105000 },
     );
-    await button("Compare versions").click();
+    await button("Continue to comparison").click();
     const reply = await comparison;
     if (!reply.ok()) throw Error((await reply.json()).error);
     await expect(button("Resolve differences")).toBeVisible({

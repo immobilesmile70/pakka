@@ -26,7 +26,7 @@ async function main() {
     ).toBeLessThanOrEqual(390);
     await button("Try an example").click();
     await page.getByLabel("Participant B language").selectOption("hi");
-    await button("Compare versions").click();
+    await button("Continue to comparison").click();
     await expect(button("Resolve differences")).toBeVisible({ timeout: 100000 });
     await page.setViewportSize({ width: 1280, height: 850 });
     await page.screenshot({ path: ".local/review.png", fullPage: true });

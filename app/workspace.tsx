@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   ArrowLeft,
   ArrowRight,
   AudioLines,
   LockKeyhole,
+  Mic,
   Plus,
   RotateCcw,
   Trash2,
@@ -32,7 +33,6 @@ type Person = { language: Language; text: string };
 type Stage =
   | "home"
   | "capture-a"
-  | "handoff"
   | "capture-b"
   | "ready"
   | "processing"
@@ -99,9 +99,35 @@ export default function Workspace({ configured }: { configured: boolean }) {
   const [detailsTab, setDetailsTab] = useState<"notes" | "originals">("notes");
   const [aboutTab, setAboutTab] = useState<"how" | "tech">("how");
   const [listenSide, setListenSide] = useState<Side>("a");
-  const [isExample, setIsExample] = useState(false);
+  const [returnToEditor, setReturnToEditor] = useState(false);
+  const [autoNext, setAutoNext] = useState<null | "capture-b" | "ready">(null);
+  const autoTimer = useRef<number | undefined>(undefined);
   const compareAbort = useRef<AbortController | null>(null);
   const amplitudeRef = useRef<number>(0);
+
+  function cancelAutoAdvance() {
+    if (autoTimer.current !== undefined) {
+      clearTimeout(autoTimer.current);
+      autoTimer.current = undefined;
+    }
+    setAutoNext(null);
+  }
+
+  function scheduleAutoAdvance(target: "capture-b" | "ready") {
+    cancelAutoAdvance();
+    setAutoNext(target);
+    autoTimer.current = window.setTimeout(() => {
+      autoTimer.current = undefined;
+      setAutoNext(null);
+      setStage(target);
+    }, 1600);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (autoTimer.current !== undefined) clearTimeout(autoTimer.current);
+    };
+  }, []);
 
   const changePerson = (side: Side, fields: Partial<Person>) =>
     setPeople((old) => ({ ...old, [side]: { ...old[side], ...fields } }));
@@ -135,7 +161,6 @@ export default function Workspace({ configured }: { configured: boolean }) {
         return "idle";
       case "capture-a":
         return people.a.text.trim().length >= 2 ? "ready" : "idle";
-      case "handoff":
       case "ready":
         return "waiting";
       case "capture-b":
@@ -178,7 +203,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
   }
 
   function startFresh() {
-    setIsExample(false);
+    cancelAutoAdvance();
+    setReturnToEditor(false);
     setError("");
     setPeople({
       a: { language: homeLanguage, text: "" },
@@ -192,7 +218,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
   }
 
   function loadExample() {
-    setIsExample(true);
+    cancelAutoAdvance();
+    setReturnToEditor(true);
     setError("");
     setPeople({
       a: { ...sample.a, language: "en" },
@@ -206,6 +233,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
   }
 
   function restartAll() {
+    cancelAutoAdvance();
     compareAbort.current?.abort();
     setPeople(blank);
     setHomeLanguage("en");
@@ -214,7 +242,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
     setChecked({ a: false, b: false });
     setReviewed(false);
     setError("");
-    setIsExample(false);
+    setReturnToEditor(false);
     setActiveSheet(null);
     setStage("home");
   }
@@ -334,14 +362,6 @@ export default function Workspace({ configured }: { configured: boolean }) {
           onLanguageChange: (lang: Language) => changePerson("a", { language: lang }),
           languageLabel: "Participant A language",
         };
-      case "handoff":
-        return {
-          onHome: goHomeFromHeader,
-          stepLabel: "Pass device",
-          stepIndex: 1,
-          stepTotal: 4,
-          showLanguage: false,
-        };
       case "capture-b":
         return {
           onHome: goHomeFromHeader,
@@ -356,7 +376,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
       case "ready":
         return {
           onHome: goHomeFromHeader,
-          stepLabel: "Ready",
+          stepLabel: "Edit both sides",
           stepIndex: 1,
           stepTotal: 4,
           showLanguage: false,
@@ -469,6 +489,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
               const side: Side = stage === "capture-a" ? "a" : "b";
               const isA = side === "a";
               const valid = captureValid(side);
+              const nextTarget: "capture-b" | "ready" =
+                returnToEditor ? "ready" : isA ? "capture-b" : "ready";
               return (
                 <motion.section
                   key={stage}
@@ -480,27 +502,54 @@ export default function Workspace({ configured }: { configured: boolean }) {
                 >
                   <div className="capture-head">
                     <span className={`side-tag side-tag--${side}`}>
-                      {isA ? "Private entry" : "Side A sealed"}
+                      {isA ? "Side A" : "Side B · A is hidden"}
                     </span>
                     <h1 className="stage-title">Tell us your side.</h1>
                     <p className="stage-sub">
                       {isA
-                        ? "Speak or type the deal in your own words. Your answer stays private until both sides are ready."
-                        : "Share what you understand without seeing Participant A’s version."}
+                        ? "Tap the mic and speak — we’ll move automatically to Side B when you finish."
+                        : "Tap the mic and speak — we’ll open both versions to review right after."}
                     </p>
                   </div>
 
                   <VoiceCapture
                     language={people[side].language}
                     side={side}
-                    onText={(text) => appendText(side, text)}
-                    onRecordingChange={setIsRecording}
+                    onText={(text) => {
+                      appendText(side, text);
+                      if (text.trim().length >= 2) {
+                        scheduleAutoAdvance(nextTarget);
+                      }
+                    }}
+                    onRecordingChange={(recording) => {
+                      setIsRecording(recording);
+                      if (recording) cancelAutoAdvance();
+                    }}
                     amplitudeRef={amplitudeRef}
                     onOpenDocument={() => {
+                      cancelAutoAdvance();
                       setDocTargetSide(side);
                       setActiveSheet("document");
                     }}
                   />
+
+                  {autoNext && (
+                    <div className="auto-advance-bar" role="status" aria-live="polite">
+                      <span className="auto-advance-info">
+                        <span className="auto-advance-dot" aria-hidden="true" />
+                        {autoNext === "capture-b"
+                          ? "Got Side A — moving to Side B…"
+                          : "Got Side B — opening review…"}
+                      </span>
+                      <button
+                        type="button"
+                        className="text-action"
+                        onClick={cancelAutoAdvance}
+                      >
+                        Stay &amp; edit
+                      </button>
+                    </div>
+                  )}
 
                   <div className="transcript-wrap">
                     <textarea
@@ -514,7 +563,9 @@ export default function Workspace({ configured }: { configured: boolean }) {
                           : "What are you expecting? Include price, timing, and conditions."
                       }
                       value={people[side].text}
+                      onFocus={cancelAutoAdvance}
                       onChange={(e) => {
+                        cancelAutoAdvance();
                         setError("");
                         changePerson(side, { text: e.target.value });
                       }}
@@ -529,7 +580,10 @@ export default function Workspace({ configured }: { configured: boolean }) {
                         <button
                           type="button"
                           className="clear-inline"
-                          onClick={() => changePerson(side, { text: "" })}
+                          onClick={() => {
+                            cancelAutoAdvance();
+                            changePerson(side, { text: "" });
+                          }}
                         >
                           <RotateCcw size={12} strokeWidth={2} />
                           Clear
@@ -548,11 +602,11 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     <button
                       type="button"
                       className="btn btn--quiet"
-                      onClick={() =>
-                        setStage(
-                          isA ? (isExample ? "ready" : "home") : isExample ? "ready" : "handoff",
-                        )
-                      }
+                      onClick={() => {
+                        cancelAutoAdvance();
+                        if (returnToEditor) setStage("ready");
+                        else setStage(isA ? "home" : "capture-a");
+                      }}
                     >
                       <ArrowLeft size={16} strokeWidth={1.8} />
                       Back
@@ -565,74 +619,21 @@ export default function Workspace({ configured }: { configured: boolean }) {
                       whileTap={valid ? { scale: 0.97 } : undefined}
                       transition={{ type: "spring", stiffness: 480, damping: 30 }}
                       onClick={() => {
-                        if (isA) {
-                          setStage(isExample ? "ready" : "handoff");
-                        } else if (isExample) {
-                          setStage("ready");
-                        } else {
-                          void runCompare("capture-b");
-                        }
+                        cancelAutoAdvance();
+                        setStage(nextTarget);
                       }}
                     >
-                      {isA
-                        ? isExample
-                          ? "Save Side A"
-                          : "Seal & pass to B"
-                        : isExample
-                          ? "Save Side B"
-                          : "Compare versions"}
+                      {returnToEditor
+                        ? `Save Side ${side.toUpperCase()}`
+                        : isA
+                          ? "Next: Participant B"
+                          : "Review both sides"}
                       <ArrowRight size={17} strokeWidth={1.9} />
                     </motion.button>
                   </div>
                 </motion.section>
               );
             })()}
-
-            {stage === "handoff" && (
-              <motion.section
-                key="handoff"
-                className="stage stage--handoff"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.28, ease }}
-              >
-                <div className="handoff-center">
-                  <div className="sealed-badge">
-                    <LockKeyhole size={15} strokeWidth={1.9} />
-                    Side A is sealed on this device
-                  </div>
-                  <h1 className="stage-title stage-title--lg">
-                    Pass the device to Participant B.
-                  </h1>
-                  <p className="stage-sub">
-                    Your words stay hidden until both of you submit. PAKKA?
-                    keeps everything inside this browser tab — there is no
-                    account or remote share link.
-                  </p>
-
-                  <div className="handoff-actions">
-                    <motion.button
-                      type="button"
-                      className="btn btn--primary btn--hero"
-                      whileTap={{ scale: 0.97 }}
-                      transition={{ type: "spring", stiffness: 480, damping: 30 }}
-                      onClick={() => setStage("capture-b")}
-                    >
-                      I’m Participant B
-                      <ArrowRight size={18} strokeWidth={2} />
-                    </motion.button>
-                    <button
-                      type="button"
-                      className="btn btn--ghost"
-                      onClick={() => setStage("capture-a")}
-                    >
-                      Edit Participant A
-                    </button>
-                  </div>
-                </div>
-              </motion.section>
-            )}
 
             {stage === "ready" && (
               <motion.section
@@ -644,10 +645,10 @@ export default function Workspace({ configured }: { configured: boolean }) {
                 transition={{ duration: 0.28, ease }}
               >
                 <div className="stage-top-copy">
-                  <h1 className="stage-title">Both sides are ready.</h1>
+                  <h1 className="stage-title">Review both versions.</h1>
                   <p className="stage-sub">
-                    Example deal loaded. Pick each person’s language, edit if
-                    you like, then compare.
+                    Edit either side directly, choose languages, or re-record
+                    before continuing to comparison.
                   </p>
                 </div>
 
@@ -668,18 +669,44 @@ export default function Workspace({ configured }: { configured: boolean }) {
                           compact
                         />
                       </div>
-                      <p className="ready-excerpt" lang={people[side].language}>
-                        {people[side].text}
-                      </p>
-                      <button
-                        type="button"
-                        className="text-action"
-                        onClick={() =>
-                          setStage(side === "a" ? "capture-a" : "capture-b")
+                      <textarea
+                        aria-label={`Participant ${side.toUpperCase()} submission`}
+                        className="ready-textarea"
+                        lang={people[side].language}
+                        maxLength={12000}
+                        placeholder={
+                          side === "a"
+                            ? "Participant A’s version of the deal"
+                            : "Participant B’s version of the deal"
                         }
-                      >
-                        Edit side {side.toUpperCase()}
-                      </button>
+                        value={people[side].text}
+                        onChange={(e) => {
+                          setError("");
+                          changePerson(side, { text: e.target.value });
+                        }}
+                      />
+                      <div className="ready-card-foot">
+                        <button
+                          type="button"
+                          className="text-action"
+                          onClick={() => {
+                            setReturnToEditor(true);
+                            setStage(side === "a" ? "capture-a" : "capture-b");
+                          }}
+                        >
+                          <Mic size={14} strokeWidth={1.8} />
+                          Voice / doc
+                        </button>
+                        {people[side].text && (
+                          <button
+                            type="button"
+                            className="text-action text-action--subtle"
+                            onClick={() => changePerson(side, { text: "" })}
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
                     </article>
                   ))}
                 </div>
@@ -707,7 +734,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     transition={{ type: "spring", stiffness: 480, damping: 30 }}
                     onClick={() => void runCompare("ready")}
                   >
-                    Compare versions
+                    Continue to comparison
                     <ArrowRight size={17} strokeWidth={1.9} />
                   </motion.button>
                 </div>
@@ -761,7 +788,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                   rows={rows}
                   flags={result.flags}
                   reviewed={reviewed}
-                  onBack={() => setStage(isExample ? "ready" : "capture-b")}
+                  onBack={() => setStage("ready")}
                   onResolve={() => openClarification()}
                   onConfirm={() => setStage("confirm")}
                   onOpenDetails={() => {
