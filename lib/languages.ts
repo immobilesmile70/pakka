@@ -15,6 +15,14 @@ export type Language = keyof typeof languages;
 export const languageIds = Object.keys(languages) as Language[];
 export function code(
   id: Language,
+  product: "dictate" | "dub",
+): `${Language}-IN`;
+export function code(
+  id: Language,
+  product: "speech" | "translate" | "speak" | "document",
+): `${Exclude<Language, "or"> | "od"}-IN`;
+export function code(
+  id: Language,
   product: "speech" | "dictate" | "translate" | "speak" | "document" | "dub",
 ) {
   return (
