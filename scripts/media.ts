@@ -68,6 +68,49 @@ async function main() {
     await expect(button("Dictate correction").first()).toBeVisible({
       timeout: 100000,
     });
+    expect(requests.some((s) => s.startsWith("/api/voice"))).toBe(false);
+    if (process.argv.includes("--voice")) {
+      const talk = button("Talk to Mediator");
+      await expect(talk).toBeEnabled();
+      let sentIssues = false,
+        returnedAudio = false;
+      page.on("websocket", (socket) => {
+        socket.on("framesent", ({ payload }) => {
+          if (
+            typeof payload !== "string" ||
+            !payload.includes("agent_variables")
+          )
+            return;
+          const issues = JSON.parse(payload).agent_variables?.unresolved_issues;
+          sentIssues =
+            typeof issues === "string" &&
+            issues.includes("Participant A") &&
+            issues.includes("Participant B");
+        });
+        socket.on("framereceived", ({ payload }) => {
+          if (
+            typeof payload === "string" &&
+            payload.includes("server.media.audio_chunk")
+          )
+            returnedAudio = true;
+        });
+      });
+      await talk.click();
+      try {
+        await expect(
+          page.getByText("In call with the AI mediator."),
+        ).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(() => sentIssues && returnedAudio, { timeout: 20000 })
+          .toBe(true);
+        console.log(
+          "Live mediator returned audio and the SDK sent unresolved terms.",
+        );
+      } finally {
+        if (await button("End call").isVisible())
+          await button("End call").click();
+      }
+    }
     await button("Dictate correction").first().click();
     await stop();
     const field = page.getByLabel("Spoken correction");
@@ -78,7 +121,6 @@ async function main() {
       page.getByRole("textbox", { name: /Agreed/ }).first(),
     ).toHaveValue(value);
     expect(requests).not.toContain("/api/dub");
-    expect(requests.some((s) => s.startsWith("/api/voice"))).toBe(false);
     await button("Edit submissions").click();
     await page.getByText("Translate My Recording", { exact: true }).click();
     await page.getByLabel("Recording for dubbing").setInputFiles(wav);

@@ -1,0 +1,160 @@
+{
+  "date": "2026-12-25",
+  "method": "npm run languages (Bulbul speech used as Saaras and Dictate input, output in WAV bytes)",
+  "records": {
+    "hi": {
+      "text": "कीमत 5000 रुपये है।",
+      "input": [
+        {
+          "topic": "Price",
+          "a": "5000 rupees",
+          "b": "6000 rupees"
+        }
+      ],
+      "translation": "5000 रुपये है। डिलीवरी कब होगी?",
+      "saaras": "₹5000 हैं, डिलीवरी कब होगी?",
+      "dictate": "₹5000 हैं, डिलीवरी कब होगी?",
+      "output": 84524
+    },
+    "gu": {
+      "text": "કિંમત 5000 રૂપિયા છે.",
+      "input": [
+        {
+          "topic": "Cost",
+          "a": "5000 rupees",
+          "b": "6000 rupees"
+        }
+      ],
+      "translation": "5000 રૂપિયા છે. ડિલિવરી ક્યારે છે?",
+      "saaras": "5000 રૂપિયા છે. ડિલિવરી ક્યારે છે?",
+      "dictate": "5000 રૂપિયા છે. ડિલિવરી ક્યારે છે?",
+      "output": 89644
+    },
+    "mr": {
+      "text": "किंमत 5000 रुपये आहे.",
+      "input": [
+        {
+          "topic": "Price",
+          "a": "5000 rupees",
+          "b": "6000 rupees"
+        }
+      ],
+      "translation": "किंमत 5000 रुपये आहे. वितरण केव्हा होते?",
+      "saaras": "किंमत ₹5000 आहे. वितरण केव्हा होते?",
+      "dictate": "किंमत ₹5000 आहे. वितरण केव्हा होते?",
+      "output": 115244
+    },
+    "bn": {
+      "text": "দাম 5000 টাকা।",
+      "input": [
+        {
+          "topic": "Price",
+          "a": "5000 টাকা",
+          "b": "6000 rupees"
+        }
+      ],
+      "translation": "দাম 5,000 টাকা। ডেলিভারি কখন?",
+      "saaras": "দাম ₹5000। ডেলিভারি কখন?",
+      "dictate": "দাম ₹5000। ডেলিভারি কখন?",
+      "output": 94764
+    },
+    "pa": {
+      "text": "ਕੀਮਤ 5000 ਰੁਪਏ ਹੈ।",
+      "input": [
+        {
+          "topic": "Cost",
+          "a": "5000 rupees",
+          "b": "6000 rupees"
+        }
+      ],
+      "translation": "ਕੀਮਤ 5000 ਰੁਪਏ ਹੈ। ਸਪੁਰਦਗੀ ਕਦੋਂ ਹੈ?",
+      "saaras": "ਕੀਮਤ ₹5000 ਹੈ। ਸਪੁਰਦਗੀ ਕਦੋਂ ਹੈ?",
+      "dictate": "ਕੀਮਤ ₹5000 ਹੈ। ਸਪੁਰਦਗੀ ਕਦੋਂ ਹੈ?",
+      "output": 115244
+    },
+    "ta": {
+      "text": "விலை 5000 ரூபாய்.",
+      "input": [
+        {
+          "topic": "Price",
+          "a": "5000 rupees",
+          "b": "6000 rupees"
+        }
+      ],
+      "translation": "விலை 5000 ரூபாய். டெலிவரி எப்போது?",
+      "saaras": "விலை ₹5000. டெலிவரி எப்போது?",
+      "dictate": "விலை ₹5000. டெலிவரி எப்போது?",
+      "output": 107564
+    },
+    "te": {
+      "text": "ధర 5000 రూపాయలు.",
+      "input": [
+        {
+          "topic": "Price",
+          "a": "5000 rupees",
+          "b": "6000 rupees"
+        }
+      ],
+      "translation": "ధర 5000 రూపాయలు. డెలివరీ ఎప్పుడు?",
+      "saaras": "ధర ₹5000. డెలివరీ ఎప్పుడు?",
+      "dictate": "ధర ₹5000. డెలివరీ ఎప్పుడు?",
+      "output": 105004
+    },
+    "kn": {
+      "text": "ಬೆಲೆ 5000 ರೂಪಾಯಿ.",
+      "input": [
+        {
+          "topic": "Price",
+          "a": "5000 rupees",
+          "b": "6000 rupees"
+        }
+      ],
+      "translation": "ಬೆಲೆ 5000 ರೂಪಾಯಿಗಳು. ವಿತರಣೆ ಯಾವಾಗ?",
+      "saaras": "ಬೆಲೆ 5,000 ರೂಪಾಯಿಗಳು. ವಿತರಣೆ ಯಾವಾಗ?",
+      "dictate": "ಬೆಲೆ 5,000 ರೂಪಾಯಿಗಳು. ವಿತರಣೆ ಯಾವಾಗ?",
+      "output": 117804
+    },
+    "ml": {
+      "text": "വില 5000 രൂപയാണ്.",
+      "input": [
+        {
+          "topic": "Price",
+          "a": "5000 രൂപ",
+          "b": "6000 rupees"
+        }
+      ],
+      "translation": "5000 രൂപയാണ് വില. ഡെലിവറി എപ്പോഴാണ്?",
+      "saaras": "5000 രൂപയാണ് വില. ഡെലിവറി എപ്പോഴാണ്?",
+      "dictate": "5000 രൂപയാണ് വില. ഡെലിവറി എപ്പോഴാണ്?",
+      "output": 110124
+    },
+    "or": {
+      "text": "ମୂଲ୍ୟ 5000 ଟଙ୍କା।",
+      "input": [
+        {
+          "topic": "Price",
+          "a": "5000 rupees",
+          "b": "6000 rupees"
+        }
+      ],
+      "translation": "ଦାମ 5000 ଟଙ୍କା। ବିତରଣ କେବେ?",
+      "saaras": "ଦାମ୍ ₹5000, ବିତରଣ କେବେ?",
+      "dictate": "Price ₹5000, when delivery?",
+      "output": 107564
+    },
+    "en": {
+      "text": "The price is 5000 rupees.",
+      "input": [
+        {
+          "topic": "Price",
+          "a": "5000 rupees",
+          "b": "6000 rupees"
+        }
+      ],
+      "translation": "The price is 5000 rupees. When is delivery?",
+      "saaras": "The price is five thousand rupees. When is delivery?",
+      "dictate": "The price is ₹5,000. When is delivery?",
+      "output": 115244
+    }
+  }
+}
