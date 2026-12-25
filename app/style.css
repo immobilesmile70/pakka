@@ -502,6 +502,9 @@ audio {
   }
 }
 @media print {
+  .dub {
+    display: none;
+  }
   header,
   button,
   .notice,

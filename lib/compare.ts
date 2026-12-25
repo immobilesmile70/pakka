@@ -80,20 +80,30 @@ Example output {"terms":[{"topic":"Order","a":"3 cakes","b":"3 cakes"},{"topic":
 Now use ONLY the actual submissions below.`,
     sources,
   );
+  return normalize(terms);
+}
+
+export function normalize(raw: Terms) {
+  // A blank row asserts nothing. Preserve each one-sided fact for Prism
+  // and send the normalized list and full sources to the omission audit.
+  const terms = raw
+    .map((row) => ({
+      topic: row.topic.trim(),
+      a: row.a.trim(),
+      b: row.b.trim(),
+    }))
+    .filter((row) => row.a || row.b);
   if (!terms.length)
     throw new Problem(
       "Include specific details such as work, price or timing.",
       422,
     );
-  if (
-    terms.length > 12 ||
-    terms.some((t) => !t.topic.trim() || !(t.a.trim() || t.b.trim()))
-  )
+  if (terms.length > 12 || terms.some((t) => !t.topic))
     throw new Problem(
       "Could not separate the terms. Try a shorter description.",
       422,
     );
-  // Some extractions repeat the same pair under two equivalent headings.
+  // Equal prices or dates can refer to distinct obligations.
   return terms.filter(
     (t, i) =>
       terms.findIndex(

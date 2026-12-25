@@ -229,12 +229,6 @@ export default function Workspace({ configured }: { configured: boolean }) {
               </div>
             </fieldset>
             {error && <p role="alert">{error}</p>}
-            <Dub />
-            <p className="privacy">
-              <LockKeyhole />
-              Only share material you have permission to process. AI features
-              send your input to Sarvam.
-            </p>
           </>
         )}
         {step === 1 && result && (
@@ -459,6 +453,14 @@ export default function Workspace({ configured }: { configured: boolean }) {
               </div>
             )}
           </>
+        )}
+        <Dub />
+        {step === 0 && (
+          <p className="privacy">
+            <LockKeyhole />
+            Only share material you have permission to process. AI features send
+            your input to Sarvam.
+          </p>
         )}
       </main>
       <dialog ref={help}>

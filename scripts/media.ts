@@ -42,13 +42,11 @@ async function main() {
     await quote.setContent(
       '<h1>Quotation</h1><p style="font-size:32px">20 chairs. Total INR 5000. Friday delivery.</p>',
     );
-    await page
-      .getByLabel("Document file")
-      .setInputFiles({
-        name: "quotation.pdf",
-        mimeType: "application/pdf",
-        buffer: await quote.pdf(),
-      });
+    await page.getByLabel("Document file").setInputFiles({
+      name: "quotation.pdf",
+      mimeType: "application/pdf",
+      buffer: await quote.pdf(),
+    });
     await button("Read document").click();
     await expect(page.getByLabel("Document text")).toHaveValue(/5000/, {
       timeout: 100000,
@@ -60,7 +58,13 @@ async function main() {
     await page
       .getByLabel("Participant B submission")
       .fill("20 chairs for 6000 rupees with delivery on Friday.");
+    const comparison = page.waitForResponse(
+      (r) => r.url().endsWith("/api/compare"),
+      { timeout: 105000 },
+    );
     await button("Compare versions").click();
+    const reply = await comparison;
+    if (!reply.ok()) throw Error((await reply.json()).error);
     await expect(button("Dictate correction").first()).toBeVisible({
       timeout: 100000,
     });

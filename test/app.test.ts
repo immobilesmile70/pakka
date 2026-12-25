@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { code, languageIds } from "../lib/languages";
-import { submissions } from "../lib/compare";
+import { normalize, submissions } from "../lib/compare";
 import { chunks } from "../lib/speech";
 import { issues, summary, type Row } from "../lib/summary";
 import { jobId, ticket } from "../lib/jobs";
@@ -120,4 +120,15 @@ test("absent agent configuration fails closed", async (t) => {
     if (prior) process.env.SARVAM_APP_ID = prior;
   });
   await assert.rejects(signedSession(), /not been configured/);
+});
+test("blank rows cannot discard evidence or collapse different commitments", () => {
+  const price = { topic: "Deposit", a: "100", b: "" };
+  const fee = { ...price, topic: "Service fee" };
+  const blank = { topic: "", a: " ", b: "" };
+  assert.deepEqual(
+    normalize([blank, price, fee, { ...price, topic: "deposit " }]),
+    [price, fee],
+  );
+  assert.throws(() => normalize([blank]));
+  assert.throws(() => normalize([{ ...price, topic: "" }]));
 });
