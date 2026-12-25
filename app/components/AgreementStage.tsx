@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { Language } from "../../lib/languages";
 import { summary, type Row } from "../../lib/summary";
+import type { UIStrings } from "../../lib/ui";
 import { ReadoutPanel } from "./ReadoutPanel";
 
 const ease = [0.22, 1, 0.36, 1] as const;
@@ -23,6 +24,7 @@ export function AgreementStage({
   rows,
   languagesBySide,
   checked,
+  t,
   onToggleCheck,
   onEdit,
   onReset,
@@ -32,6 +34,7 @@ export function AgreementStage({
   rows: Row[];
   languagesBySide: { a: Language; b: Language };
   checked: { a: boolean; b: boolean };
+  t: UIStrings;
   onToggleCheck: (side: "a" | "b", value: boolean) => void;
   onEdit: () => void;
   onReset: () => void;
@@ -90,12 +93,10 @@ export function AgreementStage({
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.34, ease }}
         >
-          {complete ? "Pakka!" : "Confirm together"}
+          {complete ? t.pakkaTitle : t.confirmTitle}
         </motion.h1>
         <p className="stage-sub">
-          {complete
-            ? "Both participants confirmed this shared wording on this device."
-            : "Each participant checks the same wording and confirms below."}
+          {complete ? t.pakkaSub : t.confirmSub}
         </p>
       </div>
 
@@ -174,8 +175,8 @@ export function AgreementStage({
               {checked[side] && <Check size={14} strokeWidth={2.6} />}
             </span>
             <span className="confirm-text">
-              <strong>Participant {side.toUpperCase()}</strong>
-              <small>I agree to the shared wording</small>
+              <strong>{side === "a" ? t.participantA : t.participantB}</strong>
+              <small>{t.iAgree}</small>
             </span>
           </label>
         ))}
@@ -184,31 +185,31 @@ export function AgreementStage({
       <div className="agreement-context no-print">
         <button type="button" className="text-action" onClick={onOpenListen}>
           <Volume2 size={15} strokeWidth={1.8} />
-          Listen &amp; translate
+          {t.listenTranslate}
         </button>
         <span className="dot-sep" aria-hidden="true">·</span>
         <button type="button" className="text-action" onClick={copySummary}>
           {copied ? <Check size={15} strokeWidth={2} /> : <Copy size={15} strokeWidth={1.8} />}
-          {copied ? "Copied" : "Copy wording"}
+          {copied ? t.copied : t.copyWording}
         </button>
         <span className="dot-sep" aria-hidden="true">·</span>
         <button type="button" className="text-action" onClick={onOpenDub}>
           <AudioLines size={15} strokeWidth={1.8} />
-          Translate recording
+          {t.translateRecording}
         </button>
       </div>
 
       <div className="stage-footer no-print">
         <button type="button" className="btn btn--quiet" onClick={onEdit}>
           <ArrowLeft size={16} strokeWidth={1.8} />
-          Edit terms
+          {t.editTerms}
         </button>
 
         {complete ? (
           <div className="footer-pair">
             <button type="button" className="btn btn--quiet" onClick={onReset}>
               <RotateCcw size={15} strokeWidth={1.8} />
-              New
+              {t.newBtn}
             </button>
             <button
               type="button"
@@ -216,13 +217,11 @@ export function AgreementStage({
               onClick={() => window.print()}
             >
               <Printer size={17} strokeWidth={1.9} />
-              Print or save PDF
+              {t.printPdf}
             </button>
           </div>
         ) : (
-          <span className="footer-hint">
-            Both confirmations unlock printing
-          </span>
+          <span className="footer-hint">{t.bothUnlock}</span>
         )}
       </div>
     </div>

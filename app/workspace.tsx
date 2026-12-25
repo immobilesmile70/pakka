@@ -15,6 +15,7 @@ import {
 import type { Comparison } from "../lib/compare";
 import { languages, type Language } from "../lib/languages";
 import { issues, summary, type Row } from "../lib/summary";
+import { UI } from "../lib/ui";
 import { LanguagePicker, message, post } from "./controls";
 import { LivingField, type FieldState } from "./components/LivingField";
 import { StageHeader } from "./components/StageHeader";
@@ -122,6 +123,12 @@ export default function Workspace({ configured }: { configured: boolean }) {
       setStage(target);
     }, 1600);
   }
+
+  const t = UI[homeLanguage];
+
+  useEffect(() => {
+    document.documentElement.lang = homeLanguage;
+  }, [homeLanguage]);
 
   useEffect(() => {
     return () => {
@@ -342,75 +349,28 @@ export default function Workspace({ configured }: { configured: boolean }) {
   );
   const sharedSummaryText = useMemo(() => summary(rows), [rows]);
 
-  const headerProps = (() => {
+  const headerStep = (() => {
     switch (stage) {
       case "home":
-        return {
-          showLanguage: true,
-          language: homeLanguage,
-          onLanguageChange: handleHomeLanguage,
-          languageLabel: "Preferred language",
-        };
+        return {};
       case "capture-a":
-        return {
-          onHome: goHomeFromHeader,
-          stepLabel: "Participant A",
-          stepIndex: 0,
-          stepTotal: 4,
-          showLanguage: true,
-          language: people.a.language,
-          onLanguageChange: (lang: Language) => changePerson("a", { language: lang }),
-          languageLabel: "Participant A language",
-        };
+        return { onHome: goHomeFromHeader, stepLabel: t.stepA, stepIndex: 0, stepTotal: 4 };
       case "capture-b":
-        return {
-          onHome: goHomeFromHeader,
-          stepLabel: "Participant B",
-          stepIndex: 1,
-          stepTotal: 4,
-          showLanguage: true,
-          language: people.b.language,
-          onLanguageChange: (lang: Language) => changePerson("b", { language: lang }),
-          languageLabel: "Participant B language",
-        };
+        return { onHome: goHomeFromHeader, stepLabel: t.stepB, stepIndex: 1, stepTotal: 4 };
       case "ready":
-        return {
-          onHome: goHomeFromHeader,
-          stepLabel: "Edit both sides",
-          stepIndex: 1,
-          stepTotal: 4,
-          showLanguage: false,
-        };
+        return { onHome: goHomeFromHeader, stepLabel: t.stepEdit, stepIndex: 1, stepTotal: 4 };
       case "processing":
-        return {
-          stepLabel: "Comparing",
-          stepIndex: 2,
-          stepTotal: 4,
-          showLanguage: false,
-        };
+        return { stepLabel: t.stepComparing, stepIndex: 2, stepTotal: 4 };
       case "reveal":
-        return {
-          onHome: goHomeFromHeader,
-          stepLabel: "Compare",
-          stepIndex: 2,
-          stepTotal: 4,
-          showLanguage: false,
-        };
+        return { onHome: goHomeFromHeader, stepLabel: t.stepCompare, stepIndex: 2, stepTotal: 4 };
       case "clarify":
-        return {
-          onHome: goHomeFromHeader,
-          stepLabel: "Clarify",
-          stepIndex: 2,
-          stepTotal: 4,
-          showLanguage: false,
-        };
+        return { onHome: goHomeFromHeader, stepLabel: t.stepClarify, stepIndex: 2, stepTotal: 4 };
       case "confirm":
         return {
           onHome: goHomeFromHeader,
-          stepLabel: bothConfirmed ? "Confirmed" : "Confirm",
+          stepLabel: bothConfirmed ? t.stepConfirmed : t.stepConfirm,
           stepIndex: 3,
           stepTotal: 4,
-          showLanguage: false,
         };
     }
   })();
@@ -428,7 +388,11 @@ export default function Workspace({ configured }: { configured: boolean }) {
 
       <div className="shell">
         <StageHeader
-          {...headerProps}
+          {...headerStep}
+          showLanguage
+          language={homeLanguage}
+          onLanguageChange={handleHomeLanguage}
+          languageLabel={t.siteLanguage}
           rightSlot={
             stage === "home" ? undefined : (
               <button
@@ -439,7 +403,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                   setActiveSheet("about");
                 }}
               >
-                About
+                {t.about}
               </button>
             )
           }
@@ -457,11 +421,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
                 transition={{ duration: 0.28, ease }}
               >
                 <div className="home-center">
-                  <h1 className="hero-title">What did you agree to?</h1>
-                  <p className="hero-sub">
-                    Two voices, side by side. Hear where you agree and settle
-                    what’s unclear before saying yes.
-                  </p>
+                  <h1 className="hero-title">{t.heroTitle}</h1>
+                  <p className="hero-sub">{t.heroSub}</p>
                   <div className="home-actions">
                     <motion.button
                       type="button"
@@ -470,7 +431,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                       transition={{ type: "spring", stiffness: 480, damping: 30 }}
                       onClick={startFresh}
                     >
-                      Start an agreement
+                      {t.start}
                       <ArrowRight size={18} strokeWidth={2} />
                     </motion.button>
                     <button
@@ -478,7 +439,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                       className="btn btn--ghost"
                       onClick={loadExample}
                     >
-                      Try an example
+                      {t.tryExample}
                     </button>
                   </div>
                 </div>
@@ -502,19 +463,18 @@ export default function Workspace({ configured }: { configured: boolean }) {
                 >
                   <div className="capture-head">
                     <span className={`side-tag side-tag--${side}`}>
-                      {isA ? "Side A" : "Side B · A is hidden"}
+                      {isA ? t.sideA : t.sideBHidden}
                     </span>
-                    <h1 className="stage-title">Tell us your side.</h1>
+                    <h1 className="stage-title">{t.tellSideTitle}</h1>
                     <p className="stage-sub">
-                      {isA
-                        ? "Tap the mic and speak — we’ll move automatically to Side B when you finish."
-                        : "Tap the mic and speak — we’ll open both versions to review right after."}
+                      {isA ? t.tellSideSubA : t.tellSideSubB}
                     </p>
                   </div>
 
                   <VoiceCapture
                     language={people[side].language}
                     side={side}
+                    t={t}
                     onText={(text) => {
                       appendText(side, text);
                       if (text.trim().length >= 2) {
@@ -537,16 +497,14 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     <div className="auto-advance-bar" role="status" aria-live="polite">
                       <span className="auto-advance-info">
                         <span className="auto-advance-dot" aria-hidden="true" />
-                        {autoNext === "capture-b"
-                          ? "Got Side A — moving to Side B…"
-                          : "Got Side B — opening review…"}
+                        {autoNext === "capture-b" ? t.autoToB : t.autoToReview}
                       </span>
                       <button
                         type="button"
                         className="text-action"
                         onClick={cancelAutoAdvance}
                       >
-                        Stay &amp; edit
+                        {t.stayEdit}
                       </button>
                     </div>
                   )}
@@ -557,11 +515,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                       className="transcript-area"
                       lang={people[side].language}
                       maxLength={12000}
-                      placeholder={
-                        isA
-                          ? "Price, quantities, dates, delivery — or tap the mic above."
-                          : "What are you expecting? Include price, timing, and conditions."
-                      }
+                      placeholder={isA ? t.placeholderA : t.placeholderB}
                       value={people[side].text}
                       onFocus={cancelAutoAdvance}
                       onChange={(e) => {
@@ -586,7 +540,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                           }}
                         >
                           <RotateCcw size={12} strokeWidth={2} />
-                          Clear
+                          {t.clear}
                         </button>
                       </div>
                     )}
@@ -609,7 +563,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                       }}
                     >
                       <ArrowLeft size={16} strokeWidth={1.8} />
-                      Back
+                      {t.back}
                     </button>
 
                     <motion.button
@@ -624,10 +578,10 @@ export default function Workspace({ configured }: { configured: boolean }) {
                       }}
                     >
                       {returnToEditor
-                        ? `Save Side ${side.toUpperCase()}`
+                        ? t.saveSide(side.toUpperCase())
                         : isA
-                          ? "Next: Participant B"
-                          : "Review both sides"}
+                          ? t.nextB
+                          : t.reviewBothBtn}
                       <ArrowRight size={17} strokeWidth={1.9} />
                     </motion.button>
                   </div>
@@ -645,11 +599,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
                 transition={{ duration: 0.28, ease }}
               >
                 <div className="stage-top-copy">
-                  <h1 className="stage-title">Review both versions.</h1>
-                  <p className="stage-sub">
-                    Edit either side directly, choose languages, or re-record
-                    before continuing to comparison.
-                  </p>
+                  <h1 className="stage-title">{t.editTitle}</h1>
+                  <p className="stage-sub">{t.editSub}</p>
                 </div>
 
                 <div className="ready-pair">
@@ -660,7 +611,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     >
                       <div className="ready-card-head">
                         <span className={`side-tag side-tag--${side}`}>
-                          Participant {side.toUpperCase()}
+                          {side === "a" ? t.participantA : t.participantB}
                         </span>
                         <LanguagePicker
                           language={people[side].language}
@@ -674,11 +625,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                         className="ready-textarea"
                         lang={people[side].language}
                         maxLength={12000}
-                        placeholder={
-                          side === "a"
-                            ? "Participant A’s version of the deal"
-                            : "Participant B’s version of the deal"
-                        }
+                        placeholder={side === "a" ? t.placeholderA : t.placeholderB}
                         value={people[side].text}
                         onChange={(e) => {
                           setError("");
@@ -695,7 +642,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                           }}
                         >
                           <Mic size={14} strokeWidth={1.8} />
-                          Voice / doc
+                          {t.voiceDoc}
                         </button>
                         {people[side].text && (
                           <button
@@ -703,7 +650,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                             className="text-action text-action--subtle"
                             onClick={() => changePerson(side, { text: "" })}
                           >
-                            Clear
+                            {t.clear}
                           </button>
                         )}
                       </div>
@@ -724,7 +671,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     onClick={() => setActiveSheet("reset")}
                   >
                     <RotateCcw size={15} strokeWidth={1.8} />
-                    Start over
+                    {t.startOver}
                   </button>
                   <motion.button
                     type="button"
@@ -734,7 +681,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     transition={{ type: "spring", stiffness: 480, damping: 30 }}
                     onClick={() => void runCompare("ready")}
                   >
-                    Continue to comparison
+                    {t.continueCompare}
                     <ArrowRight size={17} strokeWidth={1.9} />
                   </motion.button>
                 </div>
@@ -751,25 +698,18 @@ export default function Workspace({ configured }: { configured: boolean }) {
                 transition={{ duration: 0.32, ease }}
               >
                 <div className="processing-center" role="status" aria-live="polite">
-                  <h1 className="processing-title">
-                    Checking the agreement…
-                  </h1>
-                  <p className="processing-sub">
-                    Understanding each person’s expectations and checking for
-                    differences.
-                  </p>
+                  <h1 className="processing-title">{t.checkingTitle}</h1>
+                  <p className="processing-sub">{t.checkingSub}</p>
                   <div className="processing-pulse" aria-hidden="true">
                     <span />
                   </div>
-                  <p className="processing-caption">
-                    Extract terms · Compare differences · Independent review
-                  </p>
+                  <p className="processing-caption">{t.checkingCaption}</p>
                   <button
                     type="button"
                     className="btn btn--ghost"
                     onClick={() => compareAbort.current?.abort()}
                   >
-                    Cancel
+                    {t.cancel}
                   </button>
                 </div>
               </motion.section>
@@ -788,6 +728,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                   rows={rows}
                   flags={result.flags}
                   reviewed={reviewed}
+                  t={t}
                   onBack={() => setStage("ready")}
                   onResolve={() => openClarification()}
                   onConfirm={() => setStage("confirm")}
@@ -820,6 +761,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                   reviewed={reviewed}
                   dictateLanguage={dictateLanguage}
                   configured={configured}
+                  t={t}
                   onDictateLanguageChange={setDictateLanguage}
                   onEditRow={editRow}
                   onAcknowledgeFlags={setReviewed}
@@ -859,6 +801,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     b: people.b.language,
                   }}
                   checked={checked}
+                  t={t}
                   onToggleCheck={(side, value) =>
                     setChecked((old) => ({ ...old, [side]: value }))
                   }
@@ -883,7 +826,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
             <div className="home-foot">
               <span className="privacy-line">
                 <LockKeyhole size={13} strokeWidth={1.9} />
-                Drafts stay in this tab. AI features send text &amp; media to Sarvam.
+                {t.privacyLine}
               </span>
               <div className="foot-links">
                 <button
@@ -892,7 +835,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                   onClick={() => setActiveSheet("dub")}
                 >
                   <AudioLines size={13} strokeWidth={1.9} />
-                  Translate recording
+                  {t.translateRecording}
                 </button>
                 <span className="dot-sep" aria-hidden="true">·</span>
                 <button
@@ -903,13 +846,13 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     setActiveSheet("about");
                   }}
                 >
-                  About &amp; AI
+                  {t.aboutAi}
                 </button>
               </div>
             </div>
           ) : (
             <div className="flow-foot">
-              <span>{languages[people[activeSide].language]} · Local tab draft</span>
+              <span>{languages[homeLanguage]} · {t.localDraft}</span>
               {stage !== "confirm" && (
                 <button
                   type="button"
@@ -917,7 +860,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                   onClick={() => setActiveSheet("dub")}
                 >
                   <AudioLines size={13} strokeWidth={1.8} />
-                  Translate recording
+                  {t.translateRecording}
                 </button>
               )}
             </div>
@@ -929,8 +872,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
       <Sheet
         open={activeSheet === "document"}
         onClose={() => setActiveSheet(null)}
-        title="Add a document"
-        subtitle={`Participant ${docTargetSide.toUpperCase()} · ${languages[people[docTargetSide].language]}`}
+        title={t.addDocTitle}
+        subtitle={`${docTargetSide === "a" ? t.participantA : t.participantB} · ${languages[people[docTargetSide].language]}`}
       >
         <EvidencePanel
           language={people[docTargetSide].language}
@@ -942,7 +885,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
       <Sheet
         open={activeSheet === "details" && !!result}
         onClose={() => setActiveSheet(null)}
-        title="Agreement details"
+        title={t.detailsTitle}
         subtitle="Model evidence, independent check, and original accounts"
         wide
       >
@@ -956,7 +899,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                 className={detailsTab === "notes" ? "is-active" : ""}
                 onClick={() => setDetailsTab("notes")}
               >
-                Terms &amp; review
+                {t.termsReview}
               </button>
               <button
                 type="button"
@@ -965,7 +908,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                 className={detailsTab === "originals" ? "is-active" : ""}
                 onClick={() => setDetailsTab("originals")}
               >
-                Original accounts
+                {t.originalAccounts}
               </button>
             </div>
 
@@ -1027,7 +970,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                             openClarification(i);
                           }}
                         >
-                          Edit
+                          {t.edit}
                         </button>
                         {i >= result.terms.length && (
                           <button
@@ -1055,7 +998,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     onClick={addExtraTerm}
                   >
                     <Plus size={15} strokeWidth={1.9} />
-                    Add term
+                    {t.addTerm}
                   </button>
                 </div>
               </div>
@@ -1141,7 +1084,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
       <Sheet
         open={activeSheet === "about"}
         onClose={() => setActiveSheet(null)}
-        title="About PAKKA?"
+        title={t.aboutTitle}
         subtitle="Voice-first agreement verification for two people"
         wide
       >
@@ -1153,7 +1096,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
             className={aboutTab === "how" ? "is-active" : ""}
             onClick={() => setAboutTab("how")}
           >
-            How it works
+            {t.howItWorks}
           </button>
           <button
             type="button"
@@ -1162,7 +1105,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
             className={aboutTab === "tech" ? "is-active" : ""}
             onClick={() => setAboutTab("tech")}
           >
-            Sarvam technologies
+            {t.sarvamTech}
           </button>
         </div>
 
@@ -1214,8 +1157,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
       <Sheet
         open={activeSheet === "reset"}
         onClose={() => setActiveSheet(null)}
-        title="Start over?"
-        subtitle="All entries, corrections, and confirmations in this tab will be cleared."
+        title={t.resetTitle}
+        subtitle={t.resetSub}
       >
         <div className="sheet-actions">
           <button
@@ -1223,14 +1166,14 @@ export default function Workspace({ configured }: { configured: boolean }) {
             className="btn btn--quiet"
             onClick={() => setActiveSheet(null)}
           >
-            Keep working
+            {t.keepWorking}
           </button>
           <button
             type="button"
             className="btn btn--danger"
             onClick={restartAll}
           >
-            Clear and restart
+            {t.clearRestart}
           </button>
         </div>
       </Sheet>

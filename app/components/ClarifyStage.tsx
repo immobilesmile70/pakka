@@ -12,6 +12,7 @@ import {
 import type { Comparison } from "../../lib/compare";
 import type { Language } from "../../lib/languages";
 import type { Row } from "../../lib/summary";
+import type { UIStrings } from "../../lib/ui";
 import { LanguagePicker } from "../controls";
 import { DictateControl } from "./VoiceCapture";
 
@@ -25,6 +26,7 @@ export function ClarifyStage({
   reviewed,
   dictateLanguage,
   configured,
+  t,
   onDictateLanguageChange,
   onEditRow,
   onAcknowledgeFlags,
@@ -42,6 +44,7 @@ export function ClarifyStage({
   reviewed: boolean;
   dictateLanguage: Language;
   configured: boolean;
+  t: UIStrings;
   onDictateLanguageChange: (lang: Language) => void;
   onEditRow: (index: number, value: string) => void;
   onAcknowledgeFlags: (checked: boolean) => void;
@@ -79,8 +82,8 @@ export function ClarifyStage({
         </div>
         <span className="clarify-count">
           {showFlagStep
-            ? `Final check · ${totalSteps} of ${totalSteps}`
-            : `Issue ${cursor + 1} of ${totalSteps}`}
+            ? t.finalCheckOf(totalSteps)
+            : t.issueOf(cursor + 1, totalSteps)}
         </span>
       </div>
 
@@ -96,13 +99,10 @@ export function ClarifyStage({
           >
             <div className="clarify-kicker">
               <AlertTriangle size={14} strokeWidth={2} />
-              Independent check
+              {t.detailsTitle}
             </div>
-            <h1 className="stage-title">Check these review notes</h1>
-            <p className="stage-sub">
-              An independent review compared your original wording against the
-              extracted terms.
-            </p>
+            <h1 className="stage-title">{t.checkNotesTitle}</h1>
+            <p className="stage-sub">{t.checkNotesSub}</p>
 
             <ul className="flag-list">
               {flags.map((f, i) => (
@@ -121,10 +121,7 @@ export function ClarifyStage({
                 checked={reviewed}
                 onChange={(e) => onAcknowledgeFlags(e.target.checked)}
               />
-              <span>
-                I’ve checked these notes and updated the agreed wording where
-                needed.
-              </span>
+              <span>{t.ackNotes}</span>
             </label>
           </motion.div>
         ) : term ? (
@@ -137,7 +134,7 @@ export function ClarifyStage({
             transition={{ duration: 0.26, ease }}
           >
             <span className={`clarify-badge clarify-badge--${term.status}`}>
-              {term.status === "conflicting" ? "Different accounts" : "Needs detail"}
+              {term.status === "conflicting" ? t.diffAccounts : t.needsDetail}
               {" · "}
               {term.topic}
             </span>
@@ -156,15 +153,15 @@ export function ClarifyStage({
                   }}
                 >
                   <span className="side-choice-label">
-                    Participant A
+                    {t.participantA}
                     {term.a && term.value.trim() === term.a.trim() && (
                       <Check size={14} strokeWidth={2.5} />
                     )}
                   </span>
                   <span className="side-choice-text">
-                    {term.a || "Not stated"}
+                    {term.a || t.notStated}
                   </span>
-                  {term.a && <span className="side-choice-hint">Use this</span>}
+                  {term.a && <span className="side-choice-hint">{t.useThis}</span>}
                 </button>
 
                 <button
@@ -177,15 +174,15 @@ export function ClarifyStage({
                   }}
                 >
                   <span className="side-choice-label">
-                    Participant B
+                    {t.participantB}
                     {term.b && term.value.trim() === term.b.trim() && (
                       <Check size={14} strokeWidth={2.5} />
                     )}
                   </span>
                   <span className="side-choice-text">
-                    {term.b || "Not stated"}
+                    {term.b || t.notStated}
                   </span>
-                  {term.b && <span className="side-choice-hint">Use this</span>}
+                  {term.b && <span className="side-choice-hint">{t.useThis}</span>}
                 </button>
               </div>
             )}
@@ -193,7 +190,7 @@ export function ClarifyStage({
             <div className="clarify-input-wrap">
               <div className="clarify-input-head">
                 <label htmlFor={`agreed-${rowIndex}`} className="field-label">
-                  Agreed wording
+                  {t.agreedWording}
                 </label>
                 <div className="clarify-tools">
                   <LanguagePicker
@@ -210,7 +207,7 @@ export function ClarifyStage({
                 className="text-input text-input--lg"
                 maxLength={300}
                 value={term.value}
-                placeholder="Type agreed wording, or dictate"
+                placeholder={t.clarifyPlaceholder}
                 onChange={(e) => {
                   onEditRow(rowIndex, e.target.value);
                   setTouched(false);
@@ -220,6 +217,7 @@ export function ClarifyStage({
               <div className="clarify-voice-row">
                 <DictateControl
                   language={dictateLanguage}
+                  t={t}
                   onApply={(value) => {
                     onEditRow(rowIndex, value);
                     setTouched(false);
@@ -234,13 +232,13 @@ export function ClarifyStage({
                   onClick={onOpenMediator}
                 >
                   <Phone size={14} strokeWidth={1.9} />
-                  {configured ? "Talk to Mediator" : "AI mediator"}
+                  {configured ? t.talkMediator : t.aiMediator}
                 </button>
               </div>
 
               {touched && !term.value.trim() && (
                 <p className="inline-error" role="alert">
-                  Pick A, pick B, or enter the shared wording before continuing.
+                  {t.pickOrEnter}
                 </p>
               )}
             </div>
@@ -259,7 +257,7 @@ export function ClarifyStage({
           }}
         >
           <ArrowLeft size={16} strokeWidth={1.8} />
-          {cursor > 0 ? "Previous" : "All terms"}
+          {cursor > 0 ? t.previous : t.allTerms}
         </button>
 
         <button
@@ -275,7 +273,7 @@ export function ClarifyStage({
             onNext();
           }}
         >
-          {isLast ? "Review agreement" : "Save & next"}
+          {isLast ? t.reviewAgreement : t.saveNext}
           <ArrowRight size={17} strokeWidth={1.9} />
         </button>
       </div>

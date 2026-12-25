@@ -15,41 +15,23 @@ import {
 } from "lucide-react";
 import type { Comparison } from "../../lib/compare";
 import type { Row } from "../../lib/summary";
+import type { UIStrings } from "../../lib/ui";
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
-function statusMeta(status: Row["status"]) {
+function statusMeta(status: Row["status"], t: UIStrings) {
   if (status === "aligned")
-    return { label: "Aligned", icon: <Check size={13} strokeWidth={2.4} /> };
+    return { label: t.aligned, icon: <Check size={13} strokeWidth={2.4} /> };
   if (status === "conflicting")
-    return { label: "Conflict", icon: <AlertCircle size={13} strokeWidth={2.2} /> };
-  return { label: "Unclear", icon: <HelpCircle size={13} strokeWidth={2.1} /> };
-}
-
-function buildHeadline(rows: Row[]) {
-  const agreedCount = rows.filter((r) => r.status === "aligned").length;
-  const openCount = rows.filter((r) => !r.value.trim()).length;
-  if (openCount === 0) {
-    return agreedCount === 1
-      ? "You agree on 1 thing."
-      : `You agree on all ${agreedCount} things.`;
-  }
-  const needPhrase =
-    openCount === 1
-      ? "1 needs clarification."
-      : `${openCount} need clarification.`;
-  if (agreedCount === 0) return needPhrase.replace("needs", "thing needs").replace("need", "things need");
-  const agreePhrase =
-    agreedCount === 1
-      ? "You agree on 1 thing."
-      : `You agree on ${agreedCount} things.`;
-  return `${agreePhrase} ${needPhrase}`;
+    return { label: t.conflict, icon: <AlertCircle size={13} strokeWidth={2.2} /> };
+  return { label: t.unclear, icon: <HelpCircle size={13} strokeWidth={2.1} /> };
 }
 
 export function CompareReveal({
   rows,
   flags,
   reviewed,
+  t,
   onBack,
   onResolve,
   onConfirm,
@@ -59,6 +41,7 @@ export function CompareReveal({
   rows: Row[];
   flags: Comparison["flags"];
   reviewed: boolean;
+  t: UIStrings;
   onBack: () => void;
   onResolve: () => void;
   onConfirm: () => void;
@@ -81,9 +64,10 @@ export function CompareReveal({
   const safePage = Math.min(page, totalPages - 1);
   const visible = rows.slice(safePage * pageSize, safePage * pageSize + pageSize);
 
+  const agreedCount = rows.filter((r) => r.status === "aligned").length;
   const openCount = rows.filter((r) => !r.value.trim()).length;
   const needsFlagReview = flags.length > 0 && !reviewed;
-  const headline = buildHeadline(rows);
+  const headline = t.revealHeadline(agreedCount, openCount);
 
   return (
     <div className="stage stage--reveal">
@@ -106,18 +90,18 @@ export function CompareReveal({
             >
               <Info size={14} strokeWidth={1.9} />
               {reviewed
-                ? `${flags.length} review ${flags.length === 1 ? "note" : "notes"} checked`
-                : `${flags.length} independent review ${flags.length === 1 ? "note" : "notes"} to check`}
+                ? t.reviewNotesChecked(flags.length)
+                : t.reviewNotesToCheck(flags.length)}
             </button>
           )}
           <div className="reveal-utility">
             <button type="button" className="text-action" onClick={onOpenListen}>
               <Volume2 size={15} strokeWidth={1.8} />
-              Listen
+              {t.listen}
             </button>
             <span className="dot-sep" aria-hidden="true">·</span>
             <button type="button" className="text-action" onClick={onOpenDetails}>
-              Details
+              {t.details}
             </button>
           </div>
         </div>
@@ -125,15 +109,15 @@ export function CompareReveal({
 
       <div className="compare-sheet">
         <div className="compare-cols" aria-hidden="true">
-          <span>Term</span>
-          <span className="col-a">Participant A</span>
-          <span className="col-b">Participant B</span>
-          <span className="col-status">Status</span>
+          <span>{t.termCol}</span>
+          <span className="col-a">{t.participantA}</span>
+          <span className="col-b">{t.participantB}</span>
+          <span className="col-status">{t.statusCol}</span>
         </div>
 
         <ul className="compare-list">
           {visible.map((row, idx) => {
-            const meta = statusMeta(row.status);
+            const meta = statusMeta(row.status, t);
             const resolvedManually = row.status !== "aligned" && !!row.value.trim();
             return (
               <motion.li
@@ -151,7 +135,7 @@ export function CompareReveal({
                   transition={{ duration: 0.34, delay: idx * 0.045 + 0.04, ease }}
                 >
                   <span className="mobile-side-label">A</span>
-                  <span>{row.a || "Not stated"}</span>
+                  <span>{row.a || t.notStated}</span>
                 </motion.div>
                 <motion.div
                   className="term-side term-side--b"
@@ -160,14 +144,14 @@ export function CompareReveal({
                   transition={{ duration: 0.34, delay: idx * 0.045 + 0.04, ease }}
                 >
                   <span className="mobile-side-label">B</span>
-                  <span>{row.b || "Not stated"}</span>
+                  <span>{row.b || t.notStated}</span>
                 </motion.div>
                 <div className="term-status">
                   <span className={`status-mark status-mark--${resolvedManually ? "resolved" : row.status}`}>
                     {resolvedManually ? (
                       <>
                         <Check size={13} strokeWidth={2.4} />
-                        Resolved
+                        {t.resolved}
                       </>
                     ) : (
                       <>
@@ -212,17 +196,17 @@ export function CompareReveal({
       <div className="stage-footer">
         <button type="button" className="btn btn--quiet" onClick={onBack}>
           <ArrowLeft size={16} strokeWidth={1.8} />
-          Edit versions
+          {t.editVersions}
         </button>
 
         {openCount > 0 || needsFlagReview ? (
           <button type="button" className="btn btn--primary" onClick={onResolve}>
-            {openCount > 0 ? "Resolve differences" : "Check review notes"}
+            {openCount > 0 ? t.resolveDiffs : t.checkNotes}
             <ArrowRight size={17} strokeWidth={1.9} />
           </button>
         ) : (
           <button type="button" className="btn btn--primary" onClick={onConfirm}>
-            Review &amp; confirm
+            {t.reviewConfirm}
             <ArrowRight size={17} strokeWidth={1.9} />
           </button>
         )}

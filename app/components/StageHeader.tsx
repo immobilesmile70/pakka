@@ -8,7 +8,7 @@ export function StageHeader({
   onHome,
   language,
   onLanguageChange,
-  languageLabel = "Preferred language",
+  languageLabel = "Site language",
   showLanguage = true,
   stepLabel,
   stepIndex,
@@ -16,8 +16,8 @@ export function StageHeader({
   rightSlot,
 }: {
   onHome?: () => void;
-  language?: Language;
-  onLanguageChange?: (lang: Language) => void;
+  language: Language;
+  onLanguageChange: (lang: Language) => void;
   languageLabel?: string;
   showLanguage?: boolean;
   stepLabel?: string;
@@ -43,7 +43,7 @@ export function StageHeader({
       )}
 
       {stepLabel && typeof stepIndex === "number" && typeof stepTotal === "number" ? (
-        <div className="stage-indicator" aria-label={`Step ${stepIndex + 1} of ${stepTotal}: ${stepLabel}`}>
+        <div className="stage-indicator" aria-label={`${stepIndex + 1} / ${stepTotal}: ${stepLabel}`}>
           <div className="stage-dots" aria-hidden="true">
             {Array.from({ length: stepTotal }, (_, i) => (
               <span
@@ -66,13 +66,14 @@ export function StageHeader({
 
       <div className="topbar-right">
         {rightSlot}
-        {showLanguage && language && onLanguageChange && (
+        {showLanguage && (
           <LanguagePicker
             language={language}
             change={onLanguageChange}
             label={languageLabel}
             icon={<Globe size={15} strokeWidth={1.75} />}
             compact
+            align="right"
           />
         )}
       </div>

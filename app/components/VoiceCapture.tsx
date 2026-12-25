@@ -14,6 +14,7 @@ import {
 import { message, post } from "../controls";
 import { Sheet } from "./Sheet";
 import type { Language } from "../../lib/languages";
+import type { UIStrings } from "../../lib/ui";
 
 const BAR_COUNT = 24;
 
@@ -233,6 +234,7 @@ function useRecorderCore({
 export function VoiceCapture({
   language,
   side,
+  t,
   onText,
   onRecordingChange,
   amplitudeRef,
@@ -240,6 +242,7 @@ export function VoiceCapture({
 }: {
   language: Language;
   side: "a" | "b";
+  t: UIStrings;
   onText: (text: string) => void;
   onRecordingChange: (recording: boolean) => void;
   amplitudeRef: React.RefObject<number>;
@@ -319,14 +322,14 @@ export function VoiceCapture({
         </div>
 
         <div className="mic-caption" role="status" aria-live="polite">
-          {state === "starting" && "Opening microphone…"}
+          {state === "starting" && t.openingMic}
           {state === "recording" && (
             <span className="timer">
-              Listening · {formatTime(elapsed)} / {formatTime(maxSeconds)}
+              {t.listening} · {formatTime(elapsed)} / {formatTime(maxSeconds)}
             </span>
           )}
-          {state === "loading" && "Transcribing your voice…"}
-          {state === "ready" && "Tap to speak · up to 29s"}
+          {state === "loading" && t.transcribing}
+          {state === "ready" && t.tapToSpeak}
         </div>
       </div>
 
@@ -349,7 +352,7 @@ export function VoiceCapture({
           onClick={() => fileRef.current?.click()}
         >
           <Paperclip size={15} strokeWidth={1.75} />
-          Audio file
+          {t.audioFile}
         </button>
         <span className="dot-sep" aria-hidden="true">·</span>
         <button
@@ -358,13 +361,13 @@ export function VoiceCapture({
           disabled={isRecording}
           onClick={onOpenDocument}
         >
-          Document
+          {t.document}
         </button>
       </div>
 
       {error && (
         <div className="inline-error" role="alert">
-          <span>{error}</span>
+          <span>{error.startsWith("Microphone") ? t.micDenied : error}</span>
           <button
             type="button"
             className="text-action"
@@ -374,7 +377,7 @@ export function VoiceCapture({
             }}
           >
             <RotateCcw size={14} strokeWidth={1.8} />
-            Retry
+            {t.retry}
           </button>
         </div>
       )}
@@ -416,11 +419,13 @@ export function VoiceCapture({
 
 export function DictateControl({
   language,
+  t,
   onApply,
   onRecordingChange,
   amplitudeRef,
 }: {
   language: Language;
+  t: UIStrings;
   onApply: (text: string) => void;
   onRecordingChange?: (recording: boolean) => void;
   amplitudeRef?: React.RefObject<number>;
@@ -456,12 +461,12 @@ export function DictateControl({
             <Mic size={15} strokeWidth={1.8} />
           )}
           {state === "loading"
-            ? "Transcribing…"
+            ? t.transcribing
             : state === "starting"
-              ? "Starting…"
+              ? t.openingMic
               : isRecording
-                ? `Stop · ${formatTime(elapsed)}/${formatTime(maxSeconds)}`
-                : "Dictate correction"}
+                ? `${t.listening} · ${formatTime(elapsed)}/${formatTime(maxSeconds)}`
+                : t.dictateCorrection}
         </button>
       </div>
 
@@ -484,7 +489,7 @@ export function DictateControl({
               }}
             >
               <Check size={14} strokeWidth={2} />
-              Apply
+              {t.apply}
             </button>
             <button
               type="button"

@@ -25,7 +25,8 @@ async function main() {
       await page.evaluate(() => document.body.scrollWidth),
     ).toBeLessThanOrEqual(390);
     await button("Try an example").click();
-    await page.getByLabel("Participant B language").selectOption("hi");
+    await page.getByRole("button", { name: "Participant B language" }).click();
+    await page.getByRole("option", { name: "हिन्दी" }).click();
     await button("Continue to comparison").click();
     await expect(button("Resolve differences")).toBeVisible({ timeout: 100000 });
     await page.setViewportSize({ width: 1280, height: 850 });
