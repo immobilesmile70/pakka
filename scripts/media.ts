@@ -30,14 +30,15 @@ async function main() {
       await page.waitForTimeout(3550);
       await button("Stop recording").click();
     };
-    await button("Record").first().click();
+    await button("Start an agreement").click();
+    await button("Record").click();
     await stop();
     await expect(page.getByLabel("Participant A submission")).not.toHaveValue(
       "",
       { timeout: 40000 },
     );
     expect(requests).toEqual(["/api/recording"]);
-    await button("Document").first().click();
+    await button("Document").click();
     const quote = await browser.newPage();
     await quote.setContent(
       '<h1>Quotation</h1><p style="font-size:32px">20 chairs. Total INR 5000. Friday delivery.</p>',
@@ -55,6 +56,8 @@ async function main() {
     await expect(page.getByLabel("Participant A submission")).toHaveValue(
       /Document evidence/,
     );
+    await button("Seal & pass to B").click();
+    await button("I’m Participant B").click();
     await page
       .getByLabel("Participant B submission")
       .fill("20 chairs for 6000 rupees with delivery on Friday.");
@@ -65,12 +68,20 @@ async function main() {
     await button("Compare versions").click();
     const reply = await comparison;
     if (!reply.ok()) throw Error((await reply.json()).error);
-    await expect(button("Dictate correction").first()).toBeVisible({
+    await expect(button("Resolve differences")).toBeVisible({
       timeout: 100000,
     });
     expect(requests.some((s) => s.startsWith("/api/voice"))).toBe(false);
+    await button("Resolve differences").click();
+    await expect(button("Dictate correction")).toBeVisible({
+      timeout: 20000,
+    });
     if (process.argv.includes("--voice")) {
-      const talk = button("Talk to Mediator");
+      await button("Talk to Mediator").click();
+      const talk = page.locator("dialog").getByRole("button", {
+        name: "Talk to Mediator",
+        exact: true,
+      });
       await expect(talk).toBeEnabled();
       let sentIssues = false,
         returnedAudio = false;
@@ -109,20 +120,20 @@ async function main() {
       } finally {
         if (await button("End call").isVisible())
           await button("End call").click();
+        await page.getByRole("button", { name: "Close", exact: true }).click();
       }
     }
-    await button("Dictate correction").first().click();
+    await button("Dictate correction").click();
     await stop();
     const field = page.getByLabel("Spoken correction");
     await expect(field).toBeVisible({ timeout: 45000 });
     const value = await field.inputValue();
     await button("Apply").click();
     await expect(
-      page.getByRole("textbox", { name: /Agreed/ }).first(),
+      page.getByRole("textbox", { name: /Agreed/ }),
     ).toHaveValue(value);
     expect(requests).not.toContain("/api/dub");
-    await button("Edit submissions").click();
-    await page.getByText("Translate My Recording", { exact: true }).click();
+    await button("Translate recording").click();
     await page.getByLabel("Recording for dubbing").setInputFiles(wav);
     await expect(button("Translate recording")).toBeDisabled();
     await page.getByRole("checkbox").check();

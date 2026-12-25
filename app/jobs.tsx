@@ -1,8 +1,9 @@
 "use client";
+
 import { useEffect, useRef, useState } from "react";
-import { FilePlus2 } from "lucide-react";
+import { LoaderCircle, Upload } from "lucide-react";
 import { message, post } from "./controls";
-import type { Language } from "../lib/languages";
+import { languages, type Language } from "../lib/languages";
 
 type Update = {
   status: string;
@@ -12,43 +13,47 @@ type Update = {
   url?: string;
   error?: string;
 };
+
 export function useJob(path: string) {
   const [key, setKey] = useState("");
-  const [result, show] = useState<Update>();
-  const [error, fail] = useState("");
+  const [result, setResult] = useState<Update>();
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [attempt, retry] = useState(0);
+
   const clear = () => {
-    fail("");
+    setError("");
     setKey("");
-    show(undefined);
+    setResult(undefined);
     setBusy(false);
   };
+
   const start = async (data: FormData) => {
     clear();
     setBusy(true);
     try {
       const r = await (await post(path, data)).json();
       if (!r.ticket) throw new Error("Missing job reference.");
-      show({ status: r.status });
+      setResult({ status: r.status });
       setKey(r.ticket);
     } catch (e) {
-      fail(message(e));
+      setError(message(e));
       setBusy(false);
     }
   };
+
   useEffect(() => {
     if (!key) return;
     const ctrl = new AbortController();
-    let timer: number,
-      tries = 0;
+    let timer: number;
+    let tries = 0;
     const poll = async () => {
       try {
         const r: Update = await (
           await post(path + "/status", { ticket: key }, ctrl.signal)
         ).json();
         if (ctrl.signal.aborted) return;
-        show(r);
+        setResult(r);
         if (r.text || r.url || r.error) {
           setBusy(false);
           setKey("");
@@ -59,7 +64,7 @@ export function useJob(path: string) {
         timer = window.setTimeout(poll, 4000);
       } catch (e) {
         if (!ctrl.signal.aborted) {
-          fail(message(e));
+          setError(message(e));
           setBusy(false);
         }
       }
@@ -70,19 +75,29 @@ export function useJob(path: string) {
       clearTimeout(timer);
     };
   }, [key, path, attempt]);
+
   const indicator = (
-    <div role="status">
+    <div role="status" className="job-status">
       {busy && (
-        <p>
-          {result?.status?.replaceAll("_", " ") || "Uploading"}{" "}
-          {result?.progress}…
+        <p className="job-progress">
+          <LoaderCircle className="spin" size={15} strokeWidth={1.8} />
+          <span>
+            {result?.status?.replaceAll("_", " ") || "Uploading"}
+            {result?.progress ? ` · ${result.progress}` : "…"}
+          </span>
         </p>
       )}
-      {(error || result?.error) && <p role="alert">{error || result?.error}</p>}
+      {(error || result?.error) && (
+        <p className="inline-error" role="alert">
+          {error || result?.error}
+        </p>
+      )}
       {error && key && (
         <button
+          type="button"
+          className="btn btn--chip"
           onClick={() => {
-            fail("");
+            setError("");
             setBusy(true);
             retry((n) => n + 1);
           }}
@@ -92,96 +107,110 @@ export function useJob(path: string) {
       )}
     </div>
   );
+
   return { result, indicator, busy, start, clear };
 }
-export function Evidence({
+
+export function EvidencePanel({
   language,
-  add,
+  onAdd,
+  onClose,
 }: {
   language: Language;
-  add: (value: string) => void;
+  onAdd: (value: string) => void;
+  onClose: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [file, select] = useState<File>();
+  const [file, setFile] = useState<File>();
   const { busy, start, result, indicator, clear } = useJob("document");
-  const text = useRef<HTMLTextAreaElement>(null);
-  const close = () => {
+  const textRef = useRef<HTMLTextAreaElement>(null);
+
+  const dismiss = () => {
     clear();
-    setOpen(false);
-    select(undefined);
+    setFile(undefined);
+    onClose();
   };
+
   return (
-    <>
-      <button
-        className="quiet"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <FilePlus2 />
-        Document
-      </button>
-      {open && (
-        <div className="attachment">
-          <strong>Quotation or written agreement</strong>
-          <p>PDF, JPG or PNG up to 4 MB. Choose the document language above.</p>
-          {!result?.text && (
-            <>
-              <input
-                aria-label="Document file"
-                type="file"
-                disabled={busy}
-                accept="application/pdf,image/jpeg,image/png"
-                onChange={(e) => select(e.target.files?.[0])}
-              />
-              <button
-                disabled={!file || busy}
-                onClick={() => {
-                  if (file) {
-                    const body = new FormData();
-                    body.set("file", file);
-                    body.set("language", language);
-                    void start(body);
-                  }
-                }}
-              >
-                Read document
-              </button>
-            </>
-          )}
-          {indicator}
-          {result?.text && (
-            <>
-              <p>
-                {result.status === "partially_completed"
-                  ? "Some pages failed. "
-                  : ""}
-                {result.truncated
-                  ? "Showing the first 30,000 characters. "
-                  : ""}
-                Check the extracted wording before adding it.
-              </p>
-              <textarea
-                defaultValue={result.text}
-                ref={text}
-                aria-label="Document text"
-              />
-              <button
-                onClick={() => {
-                  if (text.current?.value.trim()) {
-                    add("Document evidence:\n" + text.current.value);
-                    close();
-                  }
-                }}
-              >
-                Add evidence
-              </button>
-            </>
-          )}
-          <button className="quiet" onClick={close}>
-            {busy ? "Stop checking" : "Dismiss"}
-          </button>
+    <div className="evidence-panel">
+      <p className="sheet-copy">
+        Upload a quotation or written agreement (PDF, JPG, or PNG up to 4 MB).
+        Reading in <strong lang={language}>{languages[language]}</strong>.
+        Change language on the capture screen if needed.
+      </p>
+
+      {!result?.text && (
+        <div className="file-drop">
+          <label className="file-label">
+            <Upload size={18} strokeWidth={1.7} />
+            <span>{file ? file.name : "Choose PDF, JPG, or PNG"}</span>
+            <input
+              aria-label="Document file"
+              type="file"
+              disabled={busy}
+              accept="application/pdf,image/jpeg,image/png"
+              onChange={(e) => setFile(e.target.files?.[0])}
+            />
+          </label>
+          <div className="sheet-actions">
+            <button type="button" className="btn btn--quiet" onClick={dismiss}>
+              {busy ? "Stop checking" : "Cancel"}
+            </button>
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={!file || busy}
+              onClick={() => {
+                if (file) {
+                  const body = new FormData();
+                  body.set("file", file);
+                  body.set("language", language);
+                  void start(body);
+                }
+              }}
+            >
+              Read document
+            </button>
+          </div>
         </div>
       )}
-    </>
+
+      {indicator}
+
+      {result?.text && (
+        <div className="evidence-review">
+          <p className="sheet-note">
+            {result.status === "partially_completed"
+              ? "Some pages failed. "
+              : ""}
+            {result.truncated ? "Showing the first 30,000 characters. " : ""}
+            Review and fix any OCR mistakes before adding this to your side.
+          </p>
+          <textarea
+            className="transcript-area transcript-area--sheet"
+            defaultValue={result.text}
+            ref={textRef}
+            aria-label="Document text"
+            rows={7}
+          />
+          <div className="sheet-actions">
+            <button type="button" className="btn btn--quiet" onClick={dismiss}>
+              Discard
+            </button>
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => {
+                if (textRef.current?.value.trim()) {
+                  onAdd("Document evidence:\n" + textRef.current.value.trim());
+                  dismiss();
+                }
+              }}
+            >
+              Add evidence
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

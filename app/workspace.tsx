@@ -1,35 +1,60 @@
 "use client";
-import { useState, useRef } from "react";
+
+import { useMemo, useRef, useState } from "react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
-  ArrowRight,
   ArrowLeft,
-  CircleHelp,
-  FileText,
-  Plus,
-  Printer,
-  SquareCheckBig,
-  CheckCheck,
-  X,
-  Sparkles,
-  RotateCcw,
-  ChevronRight,
-  LoaderCircle,
+  ArrowRight,
+  AudioLines,
   LockKeyhole,
+  Plus,
+  RotateCcw,
+  Trash2,
 } from "lucide-react";
-import { LanguagePicker, Recorder, Readout, message, post } from "./controls";
 import type { Comparison } from "../lib/compare";
-import type { Language } from "../lib/languages";
+import { languages, type Language } from "../lib/languages";
 import { issues, summary, type Row } from "../lib/summary";
-import { Evidence } from "./jobs";
-import { Dub, Mediator } from "./optional";
+import { LanguagePicker, message, post } from "./controls";
+import { LivingField, type FieldState } from "./components/LivingField";
+import { StageHeader } from "./components/StageHeader";
+import { VoiceCapture } from "./components/VoiceCapture";
+import { CompareReveal } from "./components/CompareReveal";
+import { ClarifyStage } from "./components/ClarifyStage";
+import { AgreementStage } from "./components/AgreementStage";
+import { ReadoutPanel } from "./components/ReadoutPanel";
+import { Sheet } from "./components/Sheet";
+import { EvidencePanel } from "./jobs";
+import { DubPanel, MediatorPanel } from "./optional";
 
 const sides = ["a", "b"] as const;
 type Side = (typeof sides)[number];
 type Person = { language: Language; text: string };
+type Stage =
+  | "home"
+  | "capture-a"
+  | "handoff"
+  | "capture-b"
+  | "ready"
+  | "processing"
+  | "reveal"
+  | "clarify"
+  | "confirm";
+
+type ActiveSheet =
+  | null
+  | "document"
+  | "details"
+  | "listen"
+  | "mediator"
+  | "dub"
+  | "about"
+  | "reset";
+
 const blank: Record<Side, Person> = {
   a: { language: "en", text: "" },
   b: { language: "en", text: "" },
 };
+
 const sample: Record<Side, Person> = {
   a: {
     text: "I’ll deliver 20 wooden chairs on Friday for ₹5,000. Delivery is included.",
@@ -40,22 +65,48 @@ const sample: Record<Side, Person> = {
     language: "en",
   },
 };
-const steps = ["Your versions", "Review terms", "Confirm"];
+
+const ease = [0.22, 1, 0.36, 1] as const;
+
+const TECH_ROWS = [
+  ["Sarvam 105B", "Extracts structured terms from both accounts"],
+  ["Token Factory (GLM 5.3 Flash)", "Audits extracted terms for errors or omissions"],
+  ["Sarvam Prism", "Classifies each term as aligned, conflicting, or unclear"],
+  ["Saaras v4", "Voice recording and audio file transcription"],
+  ["Dictate", "Spoken replacements with human-reviewed preview"],
+  ["Mayura v1", "Translates questions and summaries into 10 Indian languages"],
+  ["Bulbul v4 Flash", "Reads differences and summaries aloud"],
+  ["Document AI", "Extracts text from quotation PDFs and photos"],
+  ["Voice Agents", "Optional live mediation on unresolved terms"],
+  ["Content Studio", "Optional single-speaker recording translation (cloning off)"],
+] as const;
+
 export default function Workspace({ configured }: { configured: boolean }) {
-  const [people, setPeople] = useState(blank);
-  const [step, go] = useState(0);
+  const [stage, setStage] = useState<Stage>("home");
+  const [people, setPeople] = useState<Record<Side, Person>>(blank);
+  const [homeLanguage, setHomeLanguage] = useState<Language>("en");
   const [result, setResult] = useState<Comparison>();
   const [rows, setRows] = useState<Row[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, fail] = useState("");
+  const [error, setError] = useState("");
   const [checked, setChecked] = useState({ a: false, b: false });
-  const [reviewed, ack] = useState(false);
-  const [speaker, setSpeaker] = useState<Language>("en");
-  const help = useRef<HTMLDialogElement>(null);
-  const reset = useRef<HTMLDialogElement>(null);
-  const change = (side: Side, fields: Partial<Person>) =>
+  const [reviewed, setReviewed] = useState(false);
+  const [dictateLanguage, setDictateLanguage] = useState<Language>("en");
+  const [clarifyQueue, setClarifyQueue] = useState<number[]>([]);
+  const [clarifyCursor, setClarifyCursor] = useState(0);
+  const [isRecording, setIsRecording] = useState(false);
+  const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
+  const [docTargetSide, setDocTargetSide] = useState<Side>("a");
+  const [detailsTab, setDetailsTab] = useState<"notes" | "originals">("notes");
+  const [aboutTab, setAboutTab] = useState<"how" | "tech">("how");
+  const [listenSide, setListenSide] = useState<Side>("a");
+  const [isExample, setIsExample] = useState(false);
+  const compareAbort = useRef<AbortController | null>(null);
+  const amplitudeRef = useRef<number>(0);
+
+  const changePerson = (side: Side, fields: Partial<Person>) =>
     setPeople((old) => ({ ...old, [side]: { ...old[side], ...fields } }));
-  const append = (side: Side, text: string) =>
+
+  const appendText = (side: Side, text: string) =>
     setPeople((old) => ({
       ...old,
       [side]: {
@@ -63,17 +114,121 @@ export default function Workspace({ configured }: { configured: boolean }) {
         text: [old[side].text, text].filter(Boolean).join("\n"),
       },
     }));
-  function advance(next: number) {
-    go(next);
-    fail("");
+
+  const editRow = (index: number, value: string) => {
+    setRows((old) => old.map((r, j) => (j === index ? { ...r, value } : r)));
+    // Editing any term resets both confirmations.
     setChecked({ a: false, b: false });
-    window.scrollTo(0, 0);
+  };
+
+  const hasDraft = sides.some((s) => people[s].text.trim().length > 0) || !!result;
+  const bothConfirmed = checked.a && checked.b;
+  const openCount = rows.filter((r) => !r.value.trim()).length;
+  const hasConflictOrUnclear =
+    rows.some((r) => r.status !== "aligned") || (result?.flags.length ?? 0) > 0;
+
+  // Map real app state to LivingField WebGL shader state.
+  const fieldState: FieldState = useMemo(() => {
+    if (isRecording) return "listening";
+    switch (stage) {
+      case "home":
+        return "idle";
+      case "capture-a":
+        return people.a.text.trim().length >= 2 ? "ready" : "idle";
+      case "handoff":
+      case "ready":
+        return "waiting";
+      case "capture-b":
+        return people.b.text.trim().length >= 2 ? "ready" : "waiting";
+      case "processing":
+        return "comparing";
+      case "reveal":
+        if (openCount === 0 && (reviewed || !(result?.flags.length ?? 0)))
+          return "agreed";
+        return hasConflictOrUnclear ? "conflict" : "ready";
+      case "clarify":
+        return "clarifying";
+      case "confirm":
+        return bothConfirmed ? "agreed" : "clarifying";
+      default:
+        return "idle";
+    }
+  }, [
+    bothConfirmed,
+    hasConflictOrUnclear,
+    isRecording,
+    openCount,
+    people.a.text,
+    people.b.text,
+    result?.flags.length,
+    reviewed,
+    stage,
+  ]);
+
+  const activeSide: Side =
+    stage === "capture-b" ? "b" : stage === "confirm" && checked.a && !checked.b ? "b" : "a";
+
+  function handleHomeLanguage(lang: Language) {
+    setHomeLanguage(lang);
+    setPeople((old) => ({
+      a: old.a.text ? old.a : { ...old.a, language: lang },
+      b: old.b.text ? old.b : { ...old.b, language: lang },
+    }));
+    setDictateLanguage(lang);
   }
-  async function compare() {
-    setBusy(true);
-    fail("");
+
+  function startFresh() {
+    setIsExample(false);
+    setError("");
+    setPeople({
+      a: { language: homeLanguage, text: "" },
+      b: { language: homeLanguage, text: "" },
+    });
+    setResult(undefined);
+    setRows([]);
+    setChecked({ a: false, b: false });
+    setReviewed(false);
+    setStage("capture-a");
+  }
+
+  function loadExample() {
+    setIsExample(true);
+    setError("");
+    setPeople({
+      a: { ...sample.a, language: "en" },
+      b: { ...sample.b, language: homeLanguage },
+    });
+    setResult(undefined);
+    setRows([]);
+    setChecked({ a: false, b: false });
+    setReviewed(false);
+    setStage("ready");
+  }
+
+  function restartAll() {
+    compareAbort.current?.abort();
+    setPeople(blank);
+    setHomeLanguage("en");
+    setResult(undefined);
+    setRows([]);
+    setChecked({ a: false, b: false });
+    setReviewed(false);
+    setError("");
+    setIsExample(false);
+    setActiveSheet(null);
+    setStage("home");
+  }
+
+  async function runCompare(returnStage: Stage) {
+    compareAbort.current?.abort();
+    const ctrl = new AbortController();
+    compareAbort.current = ctrl;
+    setError("");
+    setStage("processing");
     try {
-      const data: Comparison = await (await post("compare", people)).json();
+      const response = await post("compare", people, ctrl.signal);
+      const data: Comparison = await response.json();
+      if (ctrl.signal.aborted) return;
       setResult(data);
       setRows(
         data.terms.map((t) => ({
@@ -81,430 +236,977 @@ export default function Workspace({ configured }: { configured: boolean }) {
           value: t.status === "aligned" && t.a && t.b ? t.a : "",
         })),
       );
-      ack(!data.flags.length);
-      setSpeaker(people.a.language);
-      advance(1);
+      setReviewed(!data.flags.length);
+      setChecked({ a: false, b: false });
+      setDictateLanguage(people.a.language);
+      setListenSide(people.b.language !== "en" ? "b" : "a");
+      setStage("reveal");
     } catch (e) {
-      fail(message(e));
-    } finally {
-      setBusy(false);
+      if (ctrl.signal.aborted) {
+        setStage(returnStage);
+        return;
+      }
+      setError(message(e));
+      setStage(returnStage);
     }
   }
-  const edit = (i: number, value: string) =>
-    setRows((old) => old.map((r, j) => (j === i ? { ...r, value } : r)));
-  const missing = rows.filter((r) => !r.value.trim()).length;
-  const complete = checked.a && checked.b;
-  const originalIssues = issues(
-    rows.slice(0, result?.terms.length).map((t) => ({
-      ...t,
-      value: t.status === "aligned" && t.a && t.b ? t.a : "",
-    })),
+
+  function openClarification(focusIndex?: number) {
+    let queue: number[];
+    if (typeof focusIndex === "number") {
+      queue = [focusIndex];
+    } else {
+      const unresolved = rows
+        .map((r, i) => ({ r, i }))
+        .filter(({ r }) => !r.value.trim())
+        .sort((x, y) => {
+          const rank = (s: Row["status"]) =>
+            s === "conflicting" ? 0 : s === "unclear" ? 1 : 2;
+          return rank(x.r.status) - rank(y.r.status);
+        })
+        .map(({ i }) => i);
+      queue = unresolved;
+    }
+    setClarifyQueue(queue);
+    setClarifyCursor(0);
+    setStage("clarify");
+  }
+
+  function addExtraTerm() {
+    const newIndex = rows.length;
+    setRows((old) => [
+      ...old,
+      {
+        topic: "Additional term",
+        value: "",
+        a: "",
+        b: "",
+        status: "unclear",
+        confidence: 0,
+        question: "What else did you both agree to?",
+      },
+    ]);
+    setChecked({ a: false, b: false });
+    setActiveSheet(null);
+    openClarification(newIndex);
+  }
+
+  function goHomeFromHeader() {
+    if (!hasDraft || stage === "home") {
+      setStage("home");
+      return;
+    }
+    setActiveSheet("reset");
+  }
+
+  const unresolvedIssuesText = useMemo(() => issues(rows), [rows]);
+  const originalIssuesText = useMemo(
+    () =>
+      result
+        ? issues(
+            rows.slice(0, result.terms.length).map((t) => ({
+              ...t,
+              value: t.status === "aligned" && t.a && t.b ? t.a : "",
+            })),
+          )
+        : "",
+    [result, rows],
   );
+  const sharedSummaryText = useMemo(() => summary(rows), [rows]);
+
+  const headerProps = (() => {
+    switch (stage) {
+      case "home":
+        return {
+          showLanguage: true,
+          language: homeLanguage,
+          onLanguageChange: handleHomeLanguage,
+          languageLabel: "Preferred language",
+        };
+      case "capture-a":
+        return {
+          onHome: goHomeFromHeader,
+          stepLabel: "Participant A",
+          stepIndex: 0,
+          stepTotal: 4,
+          showLanguage: true,
+          language: people.a.language,
+          onLanguageChange: (lang: Language) => changePerson("a", { language: lang }),
+          languageLabel: "Participant A language",
+        };
+      case "handoff":
+        return {
+          onHome: goHomeFromHeader,
+          stepLabel: "Pass device",
+          stepIndex: 1,
+          stepTotal: 4,
+          showLanguage: false,
+        };
+      case "capture-b":
+        return {
+          onHome: goHomeFromHeader,
+          stepLabel: "Participant B",
+          stepIndex: 1,
+          stepTotal: 4,
+          showLanguage: true,
+          language: people.b.language,
+          onLanguageChange: (lang: Language) => changePerson("b", { language: lang }),
+          languageLabel: "Participant B language",
+        };
+      case "ready":
+        return {
+          onHome: goHomeFromHeader,
+          stepLabel: "Ready",
+          stepIndex: 1,
+          stepTotal: 4,
+          showLanguage: false,
+        };
+      case "processing":
+        return {
+          stepLabel: "Comparing",
+          stepIndex: 2,
+          stepTotal: 4,
+          showLanguage: false,
+        };
+      case "reveal":
+        return {
+          onHome: goHomeFromHeader,
+          stepLabel: "Compare",
+          stepIndex: 2,
+          stepTotal: 4,
+          showLanguage: false,
+        };
+      case "clarify":
+        return {
+          onHome: goHomeFromHeader,
+          stepLabel: "Clarify",
+          stepIndex: 2,
+          stepTotal: 4,
+          showLanguage: false,
+        };
+      case "confirm":
+        return {
+          onHome: goHomeFromHeader,
+          stepLabel: bothConfirmed ? "Confirmed" : "Confirm",
+          stepIndex: 3,
+          stepTotal: 4,
+          showLanguage: false,
+        };
+    }
+  })();
+
+  const captureValid = (s: Side) =>
+    people[s].text.trim().length >= 2 && people[s].text.length <= 12000;
+
   return (
-    <>
-      <header>
-        <div className="bar">
-          <div className="brand">
-            <CheckCheck />
-            PAKKA<span>?</span>
-          </div>
-          <nav aria-label="Progress">
-            {steps.map((label, i) => (
-              <div
-                key={label}
-                aria-current={step === i ? "step" : undefined}
-                className={step >= i ? "active" : ""}
+    <MotionConfig reducedMotion="user">
+      <LivingField
+        state={fieldState}
+        activeSide={activeSide}
+        amplitudeRef={amplitudeRef}
+      />
+
+      <div className="shell">
+        <StageHeader
+          {...headerProps}
+          rightSlot={
+            stage === "home" ? undefined : (
+              <button
+                type="button"
+                className="header-text-btn no-print"
+                onClick={() => {
+                  setAboutTab("how");
+                  setActiveSheet("about");
+                }}
               >
-                <b>{step > i ? "✓" : i + 1}</b>
-                {label}
-                {i < 2 && <ChevronRight />}
-              </div>
-            ))}
-          </nav>
-          <button className="quiet" onClick={() => help.current?.showModal()}>
-            <CircleHelp />
-            How it works
-          </button>
-        </div>
-      </header>
-      <main>
-        {step === 0 && (
-          <>
-            <div className="intro">
-              <h1>
-                Are we on the <em>same page?</em>
-              </h1>
-              <p>
-                Share both sides of a deal. Find the differences before you
-                agree.
-              </p>
-            </div>
-            <fieldset disabled={busy}>
-              <div className="pair">
-                {sides.map((side) => (
-                  <section className={"person " + side} key={side}>
-                    <div className="row">
-                      <h2>
-                        <b>{side.toUpperCase()}</b>Participant{" "}
-                        {side.toUpperCase()}
-                      </h2>
-                      <LanguagePicker
-                        language={people[side].language}
-                        change={(language) => change(side, { language })}
-                        label={
-                          "Participant " + side.toUpperCase() + " language"
-                        }
-                      />
-                    </div>
+                About
+              </button>
+            )
+          }
+        />
+
+        <main className="stage-host">
+          <AnimatePresence mode="wait">
+            {stage === "home" && (
+              <motion.section
+                key="home"
+                className="stage stage--home"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.28, ease }}
+              >
+                <div className="home-center">
+                  <h1 className="hero-title">What did you agree to?</h1>
+                  <p className="hero-sub">
+                    Two voices, side by side. Hear where you agree and settle
+                    what’s unclear before saying yes.
+                  </p>
+                  <div className="home-actions">
+                    <motion.button
+                      type="button"
+                      className="btn btn--primary btn--hero"
+                      whileTap={{ scale: 0.97 }}
+                      transition={{ type: "spring", stiffness: 480, damping: 30 }}
+                      onClick={startFresh}
+                    >
+                      Start an agreement
+                      <ArrowRight size={18} strokeWidth={2} />
+                    </motion.button>
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      onClick={loadExample}
+                    >
+                      Try an example
+                    </button>
+                  </div>
+                </div>
+              </motion.section>
+            )}
+
+            {(stage === "capture-a" || stage === "capture-b") && (() => {
+              const side: Side = stage === "capture-a" ? "a" : "b";
+              const isA = side === "a";
+              const valid = captureValid(side);
+              return (
+                <motion.section
+                  key={stage}
+                  className={`stage stage--capture stage--${side}`}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={{ duration: 0.26, ease }}
+                >
+                  <div className="capture-head">
+                    <span className={`side-tag side-tag--${side}`}>
+                      {isA ? "Private entry" : "Side A sealed"}
+                    </span>
+                    <h1 className="stage-title">Tell us your side.</h1>
+                    <p className="stage-sub">
+                      {isA
+                        ? "Speak or type the deal in your own words. Your answer stays private until both sides are ready."
+                        : "Share what you understand without seeing Participant A’s version."}
+                    </p>
+                  </div>
+
+                  <VoiceCapture
+                    language={people[side].language}
+                    side={side}
+                    onText={(text) => appendText(side, text)}
+                    onRecordingChange={setIsRecording}
+                    amplitudeRef={amplitudeRef}
+                    onOpenDocument={() => {
+                      setDocTargetSide(side);
+                      setActiveSheet("document");
+                    }}
+                  />
+
+                  <div className="transcript-wrap">
                     <textarea
-                      aria-label={
-                        "Participant " + side.toUpperCase() + " submission"
-                      }
+                      aria-label={`Participant ${side.toUpperCase()} submission`}
+                      className="transcript-area"
                       lang={people[side].language}
                       maxLength={12000}
                       placeholder={
-                        side === "a"
-                          ? "What did you agree to? Include the price, dates and what’s included."
-                          : "Describe the deal in your own words. What are you expecting?"
+                        isA
+                          ? "Price, quantities, dates, delivery — or tap the mic above."
+                          : "What are you expecting? Include price, timing, and conditions."
                       }
                       value={people[side].text}
-                      onChange={(e) => change(side, { text: e.target.value })}
+                      onChange={(e) => {
+                        setError("");
+                        changePerson(side, { text: e.target.value });
+                      }}
                     />
-                    <div className="tools">
-                      <Recorder
-                        language={people[side].language}
-                        onText={(text) => append(side, text)}
-                      />
-                      <Evidence
-                        language={people[side].language}
-                        add={(text) => append(side, text)}
-                      />
-                    </div>
-                    <small>
-                      {people[side].text.length > 12000
-                        ? "Shorten this submission to 12,000 characters."
-                        : "Record up to 29 seconds or upload a short clip."}
-                    </small>
-                  </section>
-                ))}
-              </div>
-              <div className="row bottom">
-                {sides.every((id) => !people[id].text) ? (
-                  <button className="quiet" onClick={() => setPeople(sample)}>
-                    <Sparkles />
-                    Try an example
-                  </button>
-                ) : (
-                  <button
-                    className="quiet"
-                    onClick={() => reset.current?.showModal()}
-                  >
-                    <RotateCcw />
-                    Clear both
-                  </button>
-                )}
-                <button
-                  className="primary"
-                  disabled={
-                    busy ||
-                    sides.some(
-                      (id) =>
-                        people[id].text.trim().length < 2 ||
-                        people[id].text.length > 12000,
-                    )
-                  }
-                  onClick={compare}
-                >
-                  {busy ? (
-                    <>
-                      <LoaderCircle className="spin" />
-                      Comparing terms…
-                    </>
-                  ) : (
-                    <>
-                      Compare versions <ArrowRight />
-                    </>
+                    {people[side].text && (
+                      <div className="transcript-meta">
+                        <span>
+                          {people[side].text.length > 10000
+                            ? `${people[side].text.length.toLocaleString()} / 12,000`
+                            : ""}
+                        </span>
+                        <button
+                          type="button"
+                          className="clear-inline"
+                          onClick={() => changePerson(side, { text: "" })}
+                        >
+                          <RotateCcw size={12} strokeWidth={2} />
+                          Clear
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {error && (
+                    <p className="inline-error" role="alert">
+                      {error}
+                    </p>
                   )}
+
+                  <div className="stage-footer">
+                    <button
+                      type="button"
+                      className="btn btn--quiet"
+                      onClick={() =>
+                        setStage(
+                          isA ? (isExample ? "ready" : "home") : isExample ? "ready" : "handoff",
+                        )
+                      }
+                    >
+                      <ArrowLeft size={16} strokeWidth={1.8} />
+                      Back
+                    </button>
+
+                    <motion.button
+                      type="button"
+                      className="btn btn--primary"
+                      disabled={!valid || isRecording}
+                      whileTap={valid ? { scale: 0.97 } : undefined}
+                      transition={{ type: "spring", stiffness: 480, damping: 30 }}
+                      onClick={() => {
+                        if (isA) {
+                          setStage(isExample ? "ready" : "handoff");
+                        } else if (isExample) {
+                          setStage("ready");
+                        } else {
+                          void runCompare("capture-b");
+                        }
+                      }}
+                    >
+                      {isA
+                        ? isExample
+                          ? "Save Side A"
+                          : "Seal & pass to B"
+                        : isExample
+                          ? "Save Side B"
+                          : "Compare versions"}
+                      <ArrowRight size={17} strokeWidth={1.9} />
+                    </motion.button>
+                  </div>
+                </motion.section>
+              );
+            })()}
+
+            {stage === "handoff" && (
+              <motion.section
+                key="handoff"
+                className="stage stage--handoff"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.28, ease }}
+              >
+                <div className="handoff-center">
+                  <div className="sealed-badge">
+                    <LockKeyhole size={15} strokeWidth={1.9} />
+                    Side A is sealed on this device
+                  </div>
+                  <h1 className="stage-title stage-title--lg">
+                    Pass the device to Participant B.
+                  </h1>
+                  <p className="stage-sub">
+                    Your words stay hidden until both of you submit. PAKKA?
+                    keeps everything inside this browser tab — there is no
+                    account or remote share link.
+                  </p>
+
+                  <div className="handoff-actions">
+                    <motion.button
+                      type="button"
+                      className="btn btn--primary btn--hero"
+                      whileTap={{ scale: 0.97 }}
+                      transition={{ type: "spring", stiffness: 480, damping: 30 }}
+                      onClick={() => setStage("capture-b")}
+                    >
+                      I’m Participant B
+                      <ArrowRight size={18} strokeWidth={2} />
+                    </motion.button>
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      onClick={() => setStage("capture-a")}
+                    >
+                      Edit Participant A
+                    </button>
+                  </div>
+                </div>
+              </motion.section>
+            )}
+
+            {stage === "ready" && (
+              <motion.section
+                key="ready"
+                className="stage stage--ready"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.28, ease }}
+              >
+                <div className="stage-top-copy">
+                  <h1 className="stage-title">Both sides are ready.</h1>
+                  <p className="stage-sub">
+                    Example deal loaded. Pick each person’s language, edit if
+                    you like, then compare.
+                  </p>
+                </div>
+
+                <div className="ready-pair">
+                  {sides.map((side) => (
+                    <article
+                      key={side}
+                      className={`ready-card ready-card--${side}`}
+                    >
+                      <div className="ready-card-head">
+                        <span className={`side-tag side-tag--${side}`}>
+                          Participant {side.toUpperCase()}
+                        </span>
+                        <LanguagePicker
+                          language={people[side].language}
+                          change={(language) => changePerson(side, { language })}
+                          label={`Participant ${side.toUpperCase()} language`}
+                          compact
+                        />
+                      </div>
+                      <p className="ready-excerpt" lang={people[side].language}>
+                        {people[side].text}
+                      </p>
+                      <button
+                        type="button"
+                        className="text-action"
+                        onClick={() =>
+                          setStage(side === "a" ? "capture-a" : "capture-b")
+                        }
+                      >
+                        Edit side {side.toUpperCase()}
+                      </button>
+                    </article>
+                  ))}
+                </div>
+
+                {error && (
+                  <p className="inline-error" role="alert">
+                    {error}
+                  </p>
+                )}
+
+                <div className="stage-footer">
+                  <button
+                    type="button"
+                    className="btn btn--quiet"
+                    onClick={() => setActiveSheet("reset")}
+                  >
+                    <RotateCcw size={15} strokeWidth={1.8} />
+                    Start over
+                  </button>
+                  <motion.button
+                    type="button"
+                    className="btn btn--primary"
+                    disabled={!captureValid("a") || !captureValid("b")}
+                    whileTap={{ scale: 0.97 }}
+                    transition={{ type: "spring", stiffness: 480, damping: 30 }}
+                    onClick={() => void runCompare("ready")}
+                  >
+                    Compare versions
+                    <ArrowRight size={17} strokeWidth={1.9} />
+                  </motion.button>
+                </div>
+              </motion.section>
+            )}
+
+            {stage === "processing" && (
+              <motion.section
+                key="processing"
+                className="stage stage--processing"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.32, ease }}
+              >
+                <div className="processing-center" role="status" aria-live="polite">
+                  <h1 className="processing-title">
+                    Checking the agreement…
+                  </h1>
+                  <p className="processing-sub">
+                    Understanding each person’s expectations and checking for
+                    differences.
+                  </p>
+                  <div className="processing-pulse" aria-hidden="true">
+                    <span />
+                  </div>
+                  <p className="processing-caption">
+                    Extract terms · Compare differences · Independent review
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    onClick={() => compareAbort.current?.abort()}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </motion.section>
+            )}
+
+            {stage === "reveal" && result && (
+              <motion.section
+                key="reveal"
+                className="stage-wrap"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.24, ease }}
+              >
+                <CompareReveal
+                  rows={rows}
+                  flags={result.flags}
+                  reviewed={reviewed}
+                  onBack={() => setStage(isExample ? "ready" : "capture-b")}
+                  onResolve={() => openClarification()}
+                  onConfirm={() => setStage("confirm")}
+                  onOpenDetails={() => {
+                    setDetailsTab("notes");
+                    setActiveSheet("details");
+                  }}
+                  onOpenListen={() => {
+                    setListenSide(people.b.language !== "en" ? "b" : "a");
+                    setActiveSheet("listen");
+                  }}
+                />
+              </motion.section>
+            )}
+
+            {stage === "clarify" && result && (
+              <motion.section
+                key="clarify"
+                className="stage-wrap"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.24, ease }}
+              >
+                <ClarifyStage
+                  rows={rows}
+                  queue={clarifyQueue}
+                  cursor={clarifyCursor}
+                  flags={result.flags}
+                  reviewed={reviewed}
+                  dictateLanguage={dictateLanguage}
+                  configured={configured}
+                  onDictateLanguageChange={setDictateLanguage}
+                  onEditRow={editRow}
+                  onAcknowledgeFlags={setReviewed}
+                  onPrev={() => setClarifyCursor((c) => Math.max(0, c - 1))}
+                  onNext={() => {
+                    const totalSteps =
+                      clarifyQueue.length + (result.flags.length > 0 ? 1 : 0);
+                    if (clarifyCursor < totalSteps - 1) {
+                      setClarifyCursor((c) => c + 1);
+                    } else if (rows.some((r) => !r.value.trim())) {
+                      openClarification();
+                    } else {
+                      setStage("confirm");
+                    }
+                  }}
+                  onBackToReveal={() => setStage("reveal")}
+                  onOpenMediator={() => setActiveSheet("mediator")}
+                  onRecordingChange={setIsRecording}
+                  amplitudeRef={amplitudeRef}
+                />
+              </motion.section>
+            )}
+
+            {stage === "confirm" && result && (
+              <motion.section
+                key="confirm"
+                className="stage-wrap"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.28, ease }}
+              >
+                <AgreementStage
+                  rows={rows}
+                  languagesBySide={{
+                    a: people.a.language,
+                    b: people.b.language,
+                  }}
+                  checked={checked}
+                  onToggleCheck={(side, value) =>
+                    setChecked((old) => ({ ...old, [side]: value }))
+                  }
+                  onEdit={() => {
+                    setChecked({ a: false, b: false });
+                    setStage("reveal");
+                  }}
+                  onReset={() => setActiveSheet("reset")}
+                  onOpenListen={() => {
+                    setListenSide(people.b.language !== "en" ? "b" : "a");
+                    setActiveSheet("listen");
+                  }}
+                  onOpenDub={() => setActiveSheet("dub")}
+                />
+              </motion.section>
+            )}
+          </AnimatePresence>
+        </main>
+
+        <footer className="bottombar no-print">
+          {stage === "home" ? (
+            <div className="home-foot">
+              <span className="privacy-line">
+                <LockKeyhole size={13} strokeWidth={1.9} />
+                Drafts stay in this tab. AI features send text &amp; media to Sarvam.
+              </span>
+              <div className="foot-links">
+                <button
+                  type="button"
+                  className="text-action text-action--subtle"
+                  onClick={() => setActiveSheet("dub")}
+                >
+                  <AudioLines size={13} strokeWidth={1.9} />
+                  Translate recording
+                </button>
+                <span className="dot-sep" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  className="text-action text-action--subtle"
+                  onClick={() => {
+                    setAboutTab("how");
+                    setActiveSheet("about");
+                  }}
+                >
+                  About &amp; AI
                 </button>
               </div>
-            </fieldset>
-            {error && <p role="alert">{error}</p>}
-          </>
-        )}
-        {step === 1 && result && (
-          <>
-            <button className="quiet" onClick={() => advance(0)}>
-              <ArrowLeft />
-              Edit submissions
-            </button>
-            <h1>Review the terms</h1>
-            <p>
-              Check every row against the original versions. Enter the wording
-              you both accept in English.
-            </p>
-            <details>
-              <summary>Original versions</summary>
-              {sides.map((s) => (
-                <p key={s}>
-                  <strong>{s.toUpperCase()}</strong> {people[s].text}
-                </p>
-              ))}
-            </details>
-            <div className="review">
-              <strong>Independent review</strong>
-              {!result.flags.length ? (
-                " · No extraction issues flagged."
-              ) : (
-                <>
-                  {result.flags.map((f, i) => (
-                    <p key={i}>
-                      <b>
-                        {f.kind} · {f.topic}
-                      </b>{" "}
-                      {f.detail}
-                    </p>
-                  ))}
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={reviewed}
-                      onChange={(e) => ack(e.target.checked)}
-                    />{" "}
-                    I’ve checked these flags and corrected the terms where
-                    needed.
-                  </label>
-                </>
+            </div>
+          ) : (
+            <div className="flow-foot">
+              <span>{languages[people[activeSide].language]} · Local tab draft</span>
+              {stage !== "confirm" && (
+                <button
+                  type="button"
+                  className="text-action text-action--subtle"
+                  onClick={() => setActiveSheet("dub")}
+                >
+                  <AudioLines size={13} strokeWidth={1.8} />
+                  Translate recording
+                </button>
               )}
             </div>
-            {originalIssues && (
-              <div
-                className={
-                  people.a.language === people.b.language ? "" : "pair"
-                }
+          )}
+        </footer>
+      </div>
+
+      {/* Contextual Dialogs */}
+      <Sheet
+        open={activeSheet === "document"}
+        onClose={() => setActiveSheet(null)}
+        title="Add a document"
+        subtitle={`Participant ${docTargetSide.toUpperCase()} · ${languages[people[docTargetSide].language]}`}
+      >
+        <EvidencePanel
+          language={people[docTargetSide].language}
+          onAdd={(text) => appendText(docTargetSide, text)}
+          onClose={() => setActiveSheet(null)}
+        />
+      </Sheet>
+
+      <Sheet
+        open={activeSheet === "details" && !!result}
+        onClose={() => setActiveSheet(null)}
+        title="Agreement details"
+        subtitle="Model evidence, independent check, and original accounts"
+        wide
+      >
+        {result && (
+          <div className="details-sheet">
+            <div className="segmented" role="tablist" aria-label="Detail view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={detailsTab === "notes"}
+                className={detailsTab === "notes" ? "is-active" : ""}
+                onClick={() => setDetailsTab("notes")}
               >
-                <Readout
-                  text={originalIssues}
-                  initial={people.a.language}
-                  title="Differences and questions"
-                />
-                {people.a.language !== people.b.language && (
-                  <Readout
-                    text={originalIssues}
-                    initial={people.b.language}
-                    title="Participant B’s questions"
-                  />
-                )}
-              </div>
-            )}
-            {missing > 0 && (
-              <Mediator configured={configured} issues={issues(rows)} />
-            )}
-            <div className="row">
-              <h2>{missing ? missing + " to resolve" : "Ready for review"}</h2>
-              <div className="actions">
-                Dictation{" "}
-                <LanguagePicker
-                  label="Dictation language"
-                  language={speaker}
-                  change={setSpeaker}
-                />
-              </div>
+                Terms &amp; review
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={detailsTab === "originals"}
+                className={detailsTab === "originals" ? "is-active" : ""}
+                onClick={() => setDetailsTab("originals")}
+              >
+                Original accounts
+              </button>
             </div>
-            {rows.map((term, i) => (
-              <section className="term" key={i}>
-                <div className="row">
-                  <h2>{term.topic}</h2>
-                  <strong className={term.status}>{term.status}</strong>
-                </div>
-                {i < result.terms.length && (
-                  <div className="pair">
-                    <p>
-                      <b>A</b> {term.a || "Not stated"}
-                    </p>
-                    <p>
-                      <b>B</b> {term.b || "Not stated"}
-                    </p>
+
+            {detailsTab === "notes" ? (
+              <div className="details-body">
+                {result.flags.length > 0 ? (
+                  <div className="audit-box">
+                    <h3>Independent review notes</h3>
+                    <ul className="flag-list">
+                      {result.flags.map((f, i) => (
+                        <li key={i}>
+                          <strong>
+                            {f.kind} · {f.topic}
+                          </strong>
+                          <span>{f.detail}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={reviewed}
+                        onChange={(e) => setReviewed(e.target.checked)}
+                      />
+                      <span>
+                        I’ve checked these notes and updated terms where needed.
+                      </span>
+                    </label>
                   </div>
+                ) : (
+                  <p className="sheet-note">
+                    Independent review found no extraction errors or omissions.
+                  </p>
                 )}
-                <div className="actions">
-                  {term.status !== "aligned" &&
-                    sides.map(
-                      (s) =>
-                        term[s] && (
+
+                <ul className="evidence-list">
+                  {rows.map((term, i) => (
+                    <li key={i} className="evidence-row">
+                      <div>
+                        <strong>{term.topic}</strong>
+                        <span className="evidence-meta">
+                          {term.status}
+                          {i < result.terms.length
+                            ? ` · ${Math.round(term.confidence * 100)}% confidence`
+                            : " · Added by participants"}
+                        </span>
+                        {term.value && (
+                          <span className="evidence-agreed">
+                            Agreed: {term.value}
+                          </span>
+                        )}
+                      </div>
+                      <div className="evidence-row-actions">
+                        <button
+                          type="button"
+                          className="text-action"
+                          onClick={() => {
+                            setActiveSheet(null);
+                            openClarification(i);
+                          }}
+                        >
+                          Edit
+                        </button>
+                        {i >= result.terms.length && (
                           <button
-                            key={s}
-                            className="quiet"
-                            onClick={() => edit(i, term[s])}
+                            type="button"
+                            className="icon-btn"
+                            aria-label={`Remove ${term.topic}`}
+                            onClick={() => {
+                              setRows((old) => old.filter((_, j) => j !== i));
+                              setChecked({ a: false, b: false });
+                            }}
                           >
-                            Use {s.toUpperCase()}
+                            <Trash2 size={14} strokeWidth={1.8} />
                           </button>
-                        ),
-                    )}
-                  {i >= result.terms.length && (
-                    <button
-                      onClick={() => setRows(rows.filter((_, j) => j !== i))}
-                    >
-                      Remove extra term
-                    </button>
-                  )}
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="sheet-actions">
+                  <button
+                    type="button"
+                    className="btn btn--chip"
+                    disabled={rows.length >= 16}
+                    onClick={addExtraTerm}
+                  >
+                    <Plus size={15} strokeWidth={1.9} />
+                    Add term
+                  </button>
                 </div>
-                <div className="row">
-                  <input
-                    aria-label={"Agreed " + term.topic}
-                    maxLength={300}
-                    value={term.value}
-                    placeholder="Agreed wording"
-                    onChange={(e) => edit(i, e.target.value)}
-                  />
-                  <Recorder
-                    language={speaker}
-                    dictate
-                    onText={(value) => edit(i, value)}
-                  />
-                </div>
-              </section>
-            ))}
-            <div className="row bottom">
-              <button
-                disabled={rows.length >= 16}
-                onClick={() =>
-                  setRows([
-                    ...rows,
-                    {
-                      topic: "Additional term",
-                      value: "",
-                      a: "",
-                      b: "",
-                      status: "unclear",
-                      confidence: 0,
-                      question: "What else do you agree to?",
-                    },
-                  ])
-                }
-              >
-                <Plus />
-                Add term
-              </button>
-              <button
-                className="primary"
-                disabled={!!missing || !reviewed}
-                onClick={() => advance(2)}
-              >
-                Review summary
-                <ArrowRight />
-              </button>
-            </div>
-          </>
-        )}
-        {step === 2 && (
-          <>
-            <button className="quiet" onClick={() => advance(1)}>
-              <ArrowLeft />
-              Edit terms and reset confirmations
-            </button>
-            <h1>{complete ? "It’s pakka." : "Confirm together"}</h1>
-            <p>
-              {complete
-                ? "Both participants confirmed this wording on this device."
-                : "Pass the device to each participant to review the same terms."}
-            </p>
-            <section className="final">
-              <h2>
-                <FileText />
-                Shared wording
-              </h2>
-              {rows.map((t, i) => (
-                <p key={i}>
-                  <b>{t.topic}</b> {t.value}
-                </p>
-              ))}
-            </section>
-            <div className="pair">
-              {sides.map((s) => (
-                <div key={s}>
-                  <Readout
-                    text={summary(rows)}
-                    title={"Participant " + s.toUpperCase()}
-                    initial={people[s].language}
-                  />
-                  <label className="confirm">
-                    <input
-                      type="checkbox"
-                      checked={checked[s]}
-                      onChange={(e) =>
-                        setChecked({ ...checked, [s]: e.target.checked })
-                      }
-                    />{" "}
-                    I’m participant {s.toUpperCase()} and I agree to the shared
-                    wording.
-                  </label>
-                </div>
-              ))}
-            </div>
-            {complete && (
-              <div className="row bottom">
-                <button onClick={() => reset.current?.showModal()}>
-                  New agreement
-                </button>
-                <button className="primary" onClick={() => window.print()}>
-                  <Printer />
-                  Print or save PDF
-                </button>
+              </div>
+            ) : (
+              <div className="originals-grid">
+                {sides.map((s) => (
+                  <div key={s} className={`original-box original-box--${s}`}>
+                    <span className={`side-tag side-tag--${s}`}>
+                      Participant {s.toUpperCase()} · {languages[people[s].language]}
+                    </span>
+                    <p lang={people[s].language}>{people[s].text}</p>
+                  </div>
+                ))}
               </div>
             )}
-          </>
+          </div>
         )}
-        <Dub />
-        {step === 0 && (
-          <p className="privacy">
-            <LockKeyhole />
-            Only share material you have permission to process. AI features send
-            your input to Sarvam.
-          </p>
+      </Sheet>
+
+      <Sheet
+        open={activeSheet === "listen"}
+        onClose={() => setActiveSheet(null)}
+        title={stage === "confirm" ? "Listen & translate" : "Listen to differences"}
+        subtitle="Powered by Mayura translation and Bulbul speech"
+        wide
+      >
+        <div className="listen-sheet">
+          {people.a.language !== people.b.language && (
+            <div className="segmented" role="tablist" aria-label="Participant language">
+              {sides.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  role="tab"
+                  aria-selected={listenSide === s}
+                  className={listenSide === s ? "is-active" : ""}
+                  onClick={() => setListenSide(s)}
+                >
+                  Participant {s.toUpperCase()} ({languages[people[s].language]})
+                </button>
+              ))}
+            </div>
+          )}
+          <ReadoutPanel
+            key={`${stage}-${listenSide}-${people[listenSide].language}`}
+            text={
+              stage === "confirm"
+                ? sharedSummaryText
+                : originalIssuesText || sharedSummaryText
+            }
+            initial={people[listenSide].language}
+          />
+        </div>
+      </Sheet>
+
+      <Sheet
+        open={activeSheet === "mediator"}
+        onClose={() => setActiveSheet(null)}
+        title="Talk to Mediator"
+        subtitle="Optional voice walkthrough of unresolved points"
+      >
+        <MediatorPanel configured={configured} issues={unresolvedIssuesText} />
+      </Sheet>
+
+      <Sheet
+        open={activeSheet === "dub"}
+        onClose={() => setActiveSheet(null)}
+        title="Translate a recording"
+        subtitle="Separate translated audio copy — does not change your agreement"
+      >
+        <DubPanel
+          defaultSource={people.a.language}
+          defaultTarget={
+            people.b.language !== people.a.language
+              ? people.b.language
+              : people.a.language === "en"
+                ? "hi"
+                : "en"
+          }
+        />
+      </Sheet>
+
+      <Sheet
+        open={activeSheet === "about"}
+        onClose={() => setActiveSheet(null)}
+        title="About PAKKA?"
+        subtitle="Voice-first agreement verification for two people"
+        wide
+      >
+        <div className="segmented" role="tablist" aria-label="About sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={aboutTab === "how"}
+            className={aboutTab === "how" ? "is-active" : ""}
+            onClick={() => setAboutTab("how")}
+          >
+            How it works
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={aboutTab === "tech"}
+            className={aboutTab === "tech" ? "is-active" : ""}
+            onClick={() => setAboutTab("tech")}
+          >
+            Sarvam technologies
+          </button>
+        </div>
+
+        {aboutTab === "how" ? (
+          <div className="about-copy">
+            <ol className="how-list">
+              <li>
+                Each person chooses their language and speaks or types their
+                understanding of the deal privately on this device.
+              </li>
+              <li>
+                PAKKA? compares both accounts side by side, highlights
+                differences, and flags any omissions or errors.
+              </li>
+              <li>
+                Resolve one open point at a time by tapping either version,
+                typing, or dictating a replacement.
+              </li>
+              <li>
+                Both participants read or listen to the same wording and confirm
+                before printing or saving a PDF. Editing clears confirmations.
+              </li>
+            </ol>
+            <p className="sheet-note">
+              AI can make mistakes. Always verify names, figures, and dates
+              against the originals. This MVP has no accounts, database, remote
+              link, or electronic signature verification. Reloading clears the
+              draft.
+            </p>
+          </div>
+        ) : (
+          <div className="about-copy">
+            <p className="sheet-copy">
+              PAKKA? integrates ten Sarvam AI products across eleven languages
+              (ten Indian languages plus English), invoked only when useful.
+            </p>
+            <ul className="tech-list">
+              {TECH_ROWS.map(([name, role]) => (
+                <li key={name}>
+                  <strong>{name}</strong>
+                  <span>{role}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
-      </main>
-      <dialog ref={help}>
-        <button
-          className="close"
-          aria-label="Close"
-          onClick={() => help.current?.close()}
-        >
-          <X />
-        </button>
-        <h2>
-          <SquareCheckBig />
-          How it works
-        </h2>
-        <ol>
-          <li>
-            On one device, each person chooses a language and adds their
-            understanding of the deal.
-          </li>
-          <li>
-            Compare the terms, check the independent review and correct any
-            mistakes together.
-          </li>
-          <li>
-            Read or listen to each summary. Both participants confirm before
-            printing a copy.
-          </li>
-        </ol>
-        <p>
-          AI can make mistakes. Check names, numbers and dates against the
-          originals. This is a shared record, without identity checks or
-          electronic signatures. Reloading the page clears the draft.
-        </p>
-      </dialog>
-      <dialog ref={reset}>
-        <h2>Clear this agreement?</h2>
-        <p>All entries and corrections will be lost.</p>
-        <div className="row">
-          <button onClick={() => reset.current?.close()}>Cancel</button>
-          <button className="primary" onClick={() => window.location.reload()}>
+      </Sheet>
+
+      <Sheet
+        open={activeSheet === "reset"}
+        onClose={() => setActiveSheet(null)}
+        title="Start over?"
+        subtitle="All entries, corrections, and confirmations in this tab will be cleared."
+      >
+        <div className="sheet-actions">
+          <button
+            type="button"
+            className="btn btn--quiet"
+            onClick={() => setActiveSheet(null)}
+          >
+            Keep working
+          </button>
+          <button
+            type="button"
+            className="btn btn--danger"
+            onClick={restartAll}
+          >
             Clear and restart
           </button>
         </div>
-      </dialog>
-    </>
+      </Sheet>
+    </MotionConfig>
   );
 }
