@@ -4,10 +4,14 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, Sparkles, X } from "lucide-react";
 
-const STORAGE_KEYS = {
+type TourVariant = "home" | "example" | "in-person" | "online";
+
+const STORAGE_KEYS: Record<TourVariant, string> = {
   home: "pakka:tour-seen:v1",
   example: "pakka:tour-example-seen:v1",
-} as const;
+  "in-person": "pakka:tour-inperson-seen:v1",
+  online: "pakka:tour-online-seen:v1",
+};
 
 type TourStep = {
   selector: string;
@@ -15,7 +19,7 @@ type TourStep = {
   body: string;
 };
 
-const TOUR_STEPS: Record<"home" | "example", TourStep[]> = {
+const TOUR_STEPS: Record<TourVariant, TourStep[]> = {
   home: [
     {
       selector: ".home-actions .mode-choice:first-child",
@@ -60,6 +64,45 @@ const TOUR_STEPS: Record<"home" | "example", TourStep[]> = {
       body: "Just like a real online room, Participant B responds automatically—either accepting or sending a counteroffer.",
     },
   ],
+  "in-person": [
+    {
+      selector: ".stage--capture .mic-btn",
+      title: "Speak Participant A’s side",
+      body: "Tap the mic to record, or attach an audio clip or supporting document below.",
+    },
+    {
+      selector: ".stage--capture .transcript-area",
+      title: "Type or refine",
+      body: "Prefer typing? Enter or edit the exact terms here in any of the 11 supported languages.",
+    },
+    {
+      selector: ".stage--capture .btn--primary",
+      title: "Hand off to Participant B",
+      body: "Next, pass the device to Participant B so both sides are compared together.",
+    },
+  ],
+  online: [
+    {
+      selector: ".account .mic-btn",
+      title: "Record privately",
+      body: "Speak or upload only your own side. Neither participant sees the other until both lock.",
+    },
+    {
+      selector: ".account .transcript-area",
+      title: "Your exact words",
+      body: "Write or edit freely—nothing is shared or locked until you review and confirm it.",
+    },
+    {
+      selector: ".account .btn--primary",
+      title: "Review & lock",
+      body: "I’ll summarize your key points first so you can double-check before locking your account.",
+    },
+    {
+      selector: ".account .guide-tools",
+      title: "Invite & edit",
+      body: "Share the room QR code with Participant B, switch language, or attach supporting documents.",
+    },
+  ],
 };
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -71,7 +114,7 @@ export function FirstTimeTour({
   variant = "home",
 }: {
   active: boolean;
-  variant?: "home" | "example";
+  variant?: TourVariant;
 }) {
   const maskId = useId();
   const [mode, setMode] = useState<"hidden" | "invite" | "tour">("hidden");

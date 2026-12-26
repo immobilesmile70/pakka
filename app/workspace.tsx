@@ -2486,9 +2486,25 @@ export default function Workspace({ configured }: { configured: boolean }) {
       <FirstTimeTour
         active={
           !activeSheet &&
-          (stage === "home" || (demoOnline && stage === "clarify" && !proposal && !resolvedBeat))
+          (stage === "home" ||
+            (stage === "capture-a" && !roomDraftMode) ||
+            stage === "room-join" ||
+            (stage === "capture-a" && !!roomDraftMode) ||
+            (demoOnline &&
+              stage === "clarify" &&
+              !proposal &&
+              !resolvedBeat))
         }
-        variant={stage === "home" ? "home" : "example"}
+        variant={
+          stage === "home"
+            ? "home"
+            : stage === "capture-a" && !roomDraftMode
+              ? "in-person"
+              : stage === "room-join" ||
+                  (stage === "capture-a" && !!roomDraftMode)
+                ? "online"
+                : "example"
+        }
       />
 
       {/* Interactive Judge Demo Picker */}
