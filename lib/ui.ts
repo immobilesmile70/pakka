@@ -1,6 +1,10 @@
 import type { Language } from "./languages";
 
 export interface UIStrings {
+  checklist: string;
+  checklistIntro: string;
+  createChecklist: string;
+  checklistError: string;
   heroTitle: string;
   heroSub: string;
   start: string;
@@ -126,6 +130,10 @@ export interface UIStrings {
 
 export const UI: Record<Language, UIStrings> = {
   en: {
+    checklist: "Follow-up checklist",
+    checklistIntro: "Send the confirmed terms to Sarvam Cowork for a suggested checklist. Check each task against the wording below it.",
+    createChecklist: "Create checklist",
+    checklistError: "Couldn’t create the checklist.",
     heroTitle: "What did you agree to?",
     heroSub:
       "Two voices, side by side. Hear where you agree and settle what’s unclear before saying yes.",
@@ -282,6 +290,10 @@ export const UI: Record<Language, UIStrings> = {
   },
 
   hi: {
+    checklist: "अगले काम",
+    checklistIntro: "सुझाई गई कार्यसूची के लिए सहमत शर्तें Sarvam Cowork को भेजें। हर काम के नीचे दी गई मूल शर्त से उसका मिलान करें।",
+    createChecklist: "सूची बनाएँ",
+    checklistError: "सूची नहीं बन सकी।",
     heroTitle: "आपने किस बात पर सहमति बनाई?",
     heroSub:
       "दोनों पक्षों की बात साथ-साथ रखें। हाँ कहने से पहले जहाँ मतभेद हों उन्हें साफ करें।",
@@ -416,6 +428,10 @@ export const UI: Record<Language, UIStrings> = {
   },
 
   gu: {
+    checklist: "આગળનાં કામ",
+    checklistIntro: "કામની સૂચિ માટે સંમત શરતો Sarvam Cowork ને મોકલો. દરેક કામની નીચે આપેલી મૂળ શરત સાથે તેને સરખાવો.",
+    createChecklist: "સૂચિ બનાવો",
+    checklistError: "સૂચિ બની શકી નથી.",
     heroTitle: "તમે શેના પર સહમત થયા?",
     heroSub:
       "બંને પક્ષોની વાત બાજુ-બાજુ મૂકો. હા કહેતાં પહેલાં જ્યાં મતભેદ હોય તે સ્પષ્ટ કરો.",
@@ -537,6 +553,10 @@ export const UI: Record<Language, UIStrings> = {
   },
 
   mr: {
+    checklist: "पुढील कामे",
+    checklistIntro: "कामांची यादी सुचवण्यासाठी मान्य अटी Sarvam Cowork कडे पाठवा. प्रत्येक कामाखाली दिलेल्या मूळ अटीशी ते तपासा.",
+    createChecklist: "यादी तयार करा",
+    checklistError: "यादी तयार झाली नाही.",
     heroTitle: "तुम्ही कशावर सहमत झालात?",
     heroSub: "दोन्ही बाजू समोरासमोर पहा. होय म्हणण्यापूर्वी संदिग्ध बाबी स्पष्ट करा.",
     start: "करार सुरू करा",
@@ -656,6 +676,10 @@ export const UI: Record<Language, UIStrings> = {
   },
 
   bn: {
+    checklist: "পরবর্তী কাজ",
+    checklistIntro: "কাজের তালিকা পেতে সম্মত শর্তগুলি Sarvam Cowork-এ পাঠান। প্রতিটি কাজের নিচে দেওয়া মূল শর্তের সঙ্গে মিলিয়ে নিন।",
+    createChecklist: "তালিকা তৈরি করুন",
+    checklistError: "তালিকা তৈরি করা যায়নি।",
     heroTitle: "আপনারা কিসে সম্মত হয়েছেন?",
     heroSub: "দুই পক্ষের কথা পাশাপাশি রাখুন। হ্যাঁ বলার আগে অস্পষ্ট বিষয়গুলো পরিষ্কার করুন।",
     start: "চুক্তি শুরু করুন",
@@ -775,6 +799,10 @@ export const UI: Record<Language, UIStrings> = {
   },
 
   pa: {
+    checklist: "ਅਗਲੇ ਕੰਮ",
+    checklistIntro: "ਕੰਮਾਂ ਦੀ ਸੂਚੀ ਲਈ ਸਹਿਮਤ ਸ਼ਰਤਾਂ Sarvam Cowork ਨੂੰ ਭੇਜੋ। ਹਰ ਕੰਮ ਨੂੰ ਉਸ ਹੇਠਾਂ ਦਿੱਤੀ ਮੂਲ ਸ਼ਰਤ ਨਾਲ ਮਿਲਾਓ।",
+    createChecklist: "ਸੂਚੀ ਬਣਾਓ",
+    checklistError: "ਸੂਚੀ ਨਹੀਂ ਬਣ ਸਕੀ।",
     heroTitle: "ਤੁਸੀਂ ਕਿਸ ਗੱਲ ਤੇ ਸਹਿਮਤ ਹੋਏ?",
     heroSub: "ਦੋਵੇਂ ਪੱਖ ਨਾਲ-ਨਾਲ ਰੱਖੋ। ਹਾਂ ਕਹਿਣ ਤੋਂ ਪਹਿਲਾਂ ਫ਼ਰਕ ਸਾਫ਼ ਕਰੋ।",
     start: "ਸਮਝੌਤਾ ਸ਼ੁਰੂ ਕਰੋ",
@@ -894,6 +922,10 @@ export const UI: Record<Language, UIStrings> = {
   },
 
   ta: {
+    checklist: "அடுத்த பணிகள்",
+    checklistIntro: "பணிப் பட்டியலைப் பெற ஒப்புக்கொண்ட விதிகளை Sarvam Cowork-க்கு அனுப்புங்கள். ஒவ்வொரு பணியையும் அதன் கீழுள்ள விதியுடன் ஒப்பிட்டுப் பாருங்கள்.",
+    createChecklist: "பட்டியலை உருவாக்கு",
+    checklistError: "பட்டியலை உருவாக்க முடியவில்லை.",
     heroTitle: "நீங்கள் எதற்கு ஒப்புக்கொண்டீர்கள்?",
     heroSub: "இரு தரப்பினரின் கருத்தையும் அருகருகே பாருங்கள். ஆம் சொல்வதற்கு முன் தெளிவு பெறுங்கள்.",
     start: "ஒப்பந்தத்தைத் தொடங்கு",
@@ -1013,6 +1045,10 @@ export const UI: Record<Language, UIStrings> = {
   },
 
   te: {
+    checklist: "తదుపరి పనులు",
+    checklistIntro: "పనుల జాబితా కోసం అంగీకరించిన షరతులను Sarvam Coworkకి పంపండి. ప్రతి పనిని దాని కింద ఉన్న అసలు షరతుతో పోల్చండి.",
+    createChecklist: "జాబితా సృష్టించండి",
+    checklistError: "జాబితా సృష్టించలేకపోయాం.",
     heroTitle: "మీరు దేనికి ఒప్పుకున్నారు?",
     heroSub: "ఇద్దరి అభిప్రాయాలను పక్కపక్కనే చూడండి. సరే అనే ముందు స్పష్టత పొందండి.",
     start: "ఒప్పందం ప్రారంభించండి",
@@ -1132,6 +1168,10 @@ export const UI: Record<Language, UIStrings> = {
   },
 
   kn: {
+    checklist: "ಮುಂದಿನ ಕೆಲಸಗಳು",
+    checklistIntro: "ಕೆಲಸಗಳ ಪಟ್ಟಿಗಾಗಿ ಒಪ್ಪಿದ ಷರತ್ತುಗಳನ್ನು Sarvam Cowork ಗೆ ಕಳುಹಿಸಿ. ಪ್ರತಿ ಕೆಲಸವನ್ನು ಅದರ ಕೆಳಗಿನ ಮೂಲ ಷರತ್ತಿನೊಂದಿಗೆ ಹೋಲಿಸಿ.",
+    createChecklist: "ಪಟ್ಟಿ ರಚಿಸಿ",
+    checklistError: "ಪಟ್ಟಿ ರಚಿಸಲು ಆಗಲಿಲ್ಲ.",
     heroTitle: "ನೀವು ಯಾವುದಕ್ಕೆ ಒಪ್ಪಿಕೊಂಡಿದ್ದೀರಿ?",
     heroSub: "ಇಬ್ಬರ ಅಭಿಪ್ರಾಯಗಳನ್ನೂ ಪಕ್ಕಪಕ್ಕ ನೋಡಿ. ಸರಿ ಎನ್ನುವ ಮುನ್ನ ಗೊಂದಲ ಬಗೆಹರಿಸಿ.",
     start: "ಒಪ್ಪಂದ ಪ್ರಾರಂಭಿಸಿ",
@@ -1251,6 +1291,10 @@ export const UI: Record<Language, UIStrings> = {
   },
 
   ml: {
+    checklist: "അടുത്ത ജോലികൾ",
+    checklistIntro: "ജോലികളുടെ പട്ടികയ്ക്കായി അംഗീകരിച്ച വ്യവസ്ഥകൾ Sarvam Cowork-ലേക്ക് അയയ്ക്കുക. ഓരോ ജോലിയും അതിനു താഴെ നൽകിയ വ്യവസ്ഥയുമായി താരതമ്യം ചെയ്യുക.",
+    createChecklist: "പട്ടിക തയ്യാറാക്കുക",
+    checklistError: "പട്ടിക തയ്യാറാക്കാനായില്ല.",
     heroTitle: "നിങ്ങൾ എന്തിനാണ് സമ്മതിച്ചത്?",
     heroSub: "ഇരുവരുടെയും ധാരണ അടുപ്പിച്ച് കാണാം. സമ്മതിക്കുന്നതിന് മുമ്പ് വ്യക്തത വരുത്തൂ.",
     start: "കരാർ തുടങ്ങൂ",
@@ -1370,6 +1414,10 @@ export const UI: Record<Language, UIStrings> = {
   },
 
   or: {
+    checklist: "ପରବର୍ତ୍ତୀ କାମ",
+    checklistIntro: "କାମର ତାଲିକା ପାଇଁ ସମ୍ମତ ସର୍ତ୍ତଗୁଡ଼ିକୁ Sarvam Cowork କୁ ପଠାନ୍ତୁ। ପ୍ରତ୍ୟେକ କାମକୁ ତାହା ତଳେ ଥିବା ମୂଳ ସର୍ତ୍ତ ସହ ମିଳାନ୍ତୁ।",
+    createChecklist: "ତାଲିକା ତିଆରି କରନ୍ତୁ",
+    checklistError: "ତାଲିକା ତିଆରି ହୋଇପାରିଲା ନାହିଁ।",
     heroTitle: "ଆପଣ କେଉଁଥିରେ ରାଜି ହୋଇଛନ୍ତି?",
     heroSub: "ଦୁଇ ପକ୍ଷର କଥା ପାଖାପାଖି ଦେଖନ୍ତୁ। ହଁ କହିବା ପୂର୍ବରୁ ସନ୍ଦେହ ଦୂର କରନ୍ତୁ।",
     start: "ଚୁକ୍ତି ଆରମ୍ଭ କରନ୍ତୁ",

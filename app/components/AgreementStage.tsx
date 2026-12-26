@@ -17,11 +17,13 @@ import type { Language } from "../../lib/languages";
 import { summary, type Row } from "../../lib/summary";
 import type { UIStrings } from "../../lib/ui";
 import { ReadoutPanel } from "./ReadoutPanel";
+import { CoworkChecklist } from "./CoworkChecklist";
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
 export function AgreementStage({
   rows,
+  language,
   languagesBySide,
   checked,
   t,
@@ -32,6 +34,7 @@ export function AgreementStage({
   onOpenDub,
 }: {
   rows: Row[];
+  language: Language;
   languagesBySide: { a: Language; b: Language };
   checked: { a: boolean; b: boolean };
   t: UIStrings;
@@ -183,6 +186,10 @@ export function AgreementStage({
       </div>
 
       <div className="agreement-context no-print">
+        {complete && <>
+          <CoworkChecklist key={language} language={language} rows={rows} t={t} />
+          <span className="dot-sep" aria-hidden="true">·</span>
+        </>}
         <button type="button" className="text-action" onClick={onOpenListen}>
           <Volume2 size={15} strokeWidth={1.8} />
           {t.listenTranslate}

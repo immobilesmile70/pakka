@@ -4,7 +4,7 @@
 
 Two people can describe the same deal differently. PAKKA? compares their versions on one device, asks about differences and produces a printable record of the wording both people accepted.
 
-**Verification on 25 December 2026** — Nine Sarvam products returned live results. Ten Indian languages passed the input, translation and speech checks below. English also passed the source and speech checks. The Voice Agents integration is present in code and disabled without a configured agent. No live mediator call has been verified. These are test results, not an official leaderboard score.
+**Verification through 26 December 2026** — Nine Sarvam products returned live results on 25 December. The follow-up checklist returned live results through Sarvam Managed Agents on 26 December. Ten Indian languages passed the input, translation and speech checks below. English also passed the source and speech checks. Voice Agents still needs a configured agent for live verification. The hackathon organizers determine leaderboard credit.
 
 ## Try the workflow
 
@@ -12,6 +12,7 @@ Two people can describe the same deal differently. PAKKA? compares their version
 2. Select **Compare versions**. Inspect the original submissions, independent review and side-by-side values. Play the differences aloud with **Listen**.
 3. Resolve each difference using A's or B's wording or type an alternative. **Dictate correction** records replacement wording for the selected row. Check the preview before applying it. Add any missed terms and acknowledge flagged issues.
 4. Select **Review summary**. Each participant can read or listen in their preferred language. Both must confirm before **Print or save PDF** becomes available. Editing the terms clears both confirmations.
+5. After both confirmations, open **Follow-up checklist** and choose **Create checklist**. Check each suggestion against the original term displayed underneath it. You can tick off tasks and reopen the checklist during the same confirmed review.
 
 For an independent trial, enter your own details, record up to 29 seconds, or attach a short audio file. **Document** lets you read and correct a quotation before explicitly adding it. **Translate My Recording** creates a separate translated audio copy. It does not change the agreement.
 
@@ -31,6 +32,7 @@ The server contracts were checked against [Sarvam's documentation index](https:/
 | [Document AI](https://docs.sarvam.ai/doc-ai/getting-started/quickstart-api) | Document → Read document → Add evidence | `POST /doc-ai/v1/job/parse`, then `GET /doc-ai/v1/job/{job_id}/status` and `/results` | A generated PDF and JPEG both went from pending to completed. Both returned the 20-chair quotation for INR 5000 with Friday delivery. Handwriting accuracy was not tested. |
 | [Voice Agents](https://docs.sarvam.ai/voice-agents/deploy/sdks/web) | Talk to Mediator on unresolved rows | `@sarvam/voice-agents-sdk/browser` with a same-origin signing proxy | **Pending configuration.** Missing-configuration and invalid-route tests passed. Live audio and variable delivery remain unverified. |
 | [Content Studio](https://docs.sarvam.ai/creative/api/dubbing/overview) | Translate My Recording | `POST /dubbing/jobs`, signed PUT, start, live-status, export-status | Live English-to-Hindi dub with cloning disabled. The 1,376,022-byte WAV transcribed back to “कुर्सियाँ शुक्रवार को पहुँचा दी जाएँगी। कुल कीमत ₹5000 है।” |
+| [Cowork / Managed Agents](https://docs.sarvam.ai/managed-agents/quickstart) | Follow-up checklist after confirmation | `@sarvam/managed-agents`, deployed agent and one session per checklist | Live English and Hindi requests returned tasks linked to the chair order, Friday delivery and INR 5000 payment. Hindi output included some English wording. |
 
 ### Live language results
 
@@ -86,6 +88,14 @@ npm run dev
 ```
 
 Open [localhost:3000](http://localhost:3000). Microphone access needs localhost or HTTPS. For production, run `npm run build` followed by `npm start`. The prebuild and predev scripts bundle only the browser entry of the pinned Voice Agents SDK, removing console calls that would otherwise log signed URLs.
+
+### Configure the follow-up checklist
+
+The [hackathon](https://www.sarvam.ai/year-end-hackathon) describes Cowork as building and deploying agents. PAKKA? uses Sarvam's documented [Managed Agents TypeScript SDK](https://docs.sarvam.ai/managed-agents/sdks/typescript) for that workflow. The API exposes the product as Managed Agents.
+
+With `SARVAM_API_KEY` set, run `npm run cowork:setup` to apply the [agent definition](scripts/setup-cowork.ts). This creates or updates the hosted agent named `pakka-agreement-checklist`, deploys its version and writes `SARVAM_COWORK_AGENT_ID` to the ignored `.env.local` file. Set the same ID in the server environment on Vercel. Restart or redeploy after configuration.
+
+Only **Create checklist** sends the selected interface language and confirmed topic/value pairs to the agent. The server validates the structured result and checks the term references, then requests session deletion. The agent has no external tools. Suggestions and checkmarks stay separate from the confirmed record and clear when you edit, withdraw confirmation, change the interface language or reload. Run `npm run browser -- http://localhost:3000 --cowork` to include the live checklist in the browser test.
 
 ### Configure Talk to Mediator
 

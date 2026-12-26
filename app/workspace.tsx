@@ -80,6 +80,7 @@ const TECH_ROWS = [
   ["Document AI", "Extracts text from quotation PDFs and photos"],
   ["Voice Agents", "Optional live mediation on unresolved terms"],
   ["Content Studio", "Optional single-speaker recording translation (cloning off)"],
+  ["Sarvam Cowork", "Builds a follow-up checklist from confirmed terms on request"],
 ] as const;
 
 export default function Workspace({ configured }: { configured: boolean }) {
@@ -796,6 +797,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
               >
                 <AgreementStage
                   rows={rows}
+                  language={homeLanguage}
                   languagesBySide={{
                     a: people.a.language,
                     b: people.b.language,
@@ -1139,8 +1141,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
         ) : (
           <div className="about-copy">
             <p className="sheet-copy">
-              PAKKA? integrates ten Sarvam AI products across eleven languages
-              (ten Indian languages plus English), invoked only when useful.
+              PAKKA? supports ten Indian languages and English. Each tool runs
+              when you use its feature.
             </p>
             <ul className="tech-list">
               {TECH_ROWS.map(([name, role]) => (

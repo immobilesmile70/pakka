@@ -1688,6 +1688,37 @@ a.text-action:hover {
   gap: 6px;
 }
 
+.cowork-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cowork-list label {
+  display: flex;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--rule);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.cowork-list input {
+  accent-color: var(--agreed-ink);
+  flex: 0 0 18px;
+  height: 18px;
+}
+.cowork-list small {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink-soft);
+}
+.cowork-list input:checked + span {
+  color: var(--agreed-ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cowork-spinner { animation: cowork-spin 1s linear infinite; }
+}
+@keyframes cowork-spin { to { transform: rotate(360deg); } }
+
 /* Readout panel (Mayura + Bulbul) */
 .readout {
   display: flex;
