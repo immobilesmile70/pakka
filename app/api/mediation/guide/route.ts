@@ -67,21 +67,36 @@ export const POST = endpoint(async (req) => {
   const data = await input(req, request);
   if (data.stage === "account") {
     // Deliberately has no access to rooms, previous turns or the other account.
-    const { terms } = await structured(
+    const prompt =
+      "Break this single participant's deal description into one to six concise topic and value pairs. Even short fragments are meaningful. Separate goods or work, quantities, price including tax treatment, timing and conditions if present. Preserve numbers, negations, qualifiers, currency, units and dates. Never infer unstated commitments. For example, for '10 desks for INR 9000, Monday' extract Goods = 10 desks, Price = INR 9000 and Delivery = Monday. Do not answer as the other participant.";
+    const wording = "Write in " + languages[data.language] + ".";
+    const toPoints = (terms: { topic: string; value: string }[]) =>
+      terms
+        .map((t) => ({ topic: t.topic.trim(), value: t.value.trim() }))
+        .filter((t) => t.topic && t.value)
+        .map((t) => t.topic + " · " + t.value)
+        .filter((p) => p.length <= 600)
+        .slice(0, 6);
+    const first = await structured(
       "sarvam-105b",
       interpretation,
-      "Break this single participant's deal description into one to six concise topic and value pairs. Even short fragments are meaningful. Separate goods or work, quantities, price including tax treatment, timing and conditions if present. Preserve numbers, negations, qualifiers, currency, units and dates. Never infer unstated commitments. For example, for '10 desks for INR 9000, Monday' extract Goods = 10 desks, Price = INR 9000 and Delivery = Monday. Do not answer as the other participant.",
+      prompt,
       { description: data.text },
-      "Write in " + languages[data.language] + ".",
+      wording,
     );
-    const points = terms
-      .filter((t) => t.topic.trim() && t.value.trim())
-      .map((t) => t.topic + " · " + t.value);
-    if (
-      !points.length ||
-      points.length > 6 ||
-      points.some((p) => !p.trim() || p.length > 600)
-    )
+    let points = toPoints(first.terms);
+    if (!points.length) {
+      const retry = await structured(
+        "sarvam-105b",
+        interpretation,
+        prompt +
+          " IMPORTANT: Always return at least one non-empty topic/value pair summarizing the stated facts.",
+        { description: data.text },
+        wording,
+      );
+      points = toPoints(retry.terms);
+    }
+    if (!points.length)
       throw new Problem(
         "I couldn't isolate the terms. Add details or review your original words.",
         422,

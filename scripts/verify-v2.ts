@@ -21,6 +21,9 @@ async function main() {
     pageA.on("console", (msg) => {
       if (msg.type() === "error") errors.push("console: " + msg.text());
     });
+    pageA.on("response", (res) => {
+      if (res.status() === 429) errors.push("429 url: " + new URL(res.url()).pathname);
+    });
 
     // 1. Desktop Home
     await pageA.goto(BASE);

@@ -374,9 +374,28 @@ async function main() {
         expect(await pA.locator("html").getAttribute("lang")).toBe(langA);
         expect(await pB.locator("html").getAttribute("lang")).toBe(langB);
 
-        // Quick resolution loop for all open items
-        for (let step = 0; step < 8; step++) {
+        // Quick resolution loop for all open items (handles audit flags screen too!)
+        for (let step = 0; step < 10; step++) {
+          await expect(
+            pA
+              .locator(
+                ".guide .reply, .stage--clarify .check-row, .stage--agreement",
+              )
+              .first(),
+          ).toBeVisible({ timeout: 20000 });
           if (await pA.locator(".stage--agreement").isVisible()) break;
+          if (await pA.locator(".stage--clarify .check-row").isVisible()) {
+            const box = pA.locator(".check-row input");
+            if (!(await box.isChecked())) await box.click();
+            await expect(box).toBeChecked({ timeout: 10000 });
+            await pA
+              .getByRole("button", { name: UI[langA].reviewAgreement, exact: true })
+              .click();
+            await expect(pA.locator(".stage--agreement")).toBeVisible({
+              timeout: 15000,
+            });
+            break;
+          }
           if (!(await pA.locator(".proposal").isVisible())) {
             await pA.getByRole("button", { name: UI[langA].edit, exact: true }).click();
             const dlg = pA.getByRole("dialog");
@@ -390,11 +409,7 @@ async function main() {
           await expect(pB.locator(".proposal .btn")).toBeVisible({ timeout: 15000 });
           await pB.locator(".proposal .btn").click();
           await expect(pA.locator(".proposal")).toHaveCount(0, { timeout: 15000 });
-          await pA.waitForTimeout(450);
-          if (await pA.locator(".stage--clarify .check-row").isVisible()) {
-            await pA.locator(".check-row input").click();
-            await pA.getByRole("button", { name: UI[langA].reviewAgreement, exact: true }).click();
-          }
+          await pA.waitForTimeout(500);
         }
         await expect(pA.locator(".stage--agreement")).toBeVisible({ timeout: 25000 });
         await expect(pB.locator(".stage--agreement")).toBeVisible({ timeout: 25000 });
