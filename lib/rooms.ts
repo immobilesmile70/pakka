@@ -30,11 +30,39 @@ export type LockedSubmission = {
   lockedAt: string;
 };
 
-import type { Proposal } from "./resolution";
+import { normalizeProposal, type Proposal } from "./resolution";
+
+export type RoomEvent = {
+  type:
+    | "proposal_sent"
+    | "counteroffer_sent"
+    | "proposal_accepted"
+    | "proposal_withdrawn"
+    | "proposal_declined"
+    | "term_added"
+    | "notes_reviewed";
+  by: Role;
+  proposalId?: string;
+  index?: number;
+  topic?: string;
+  value?: string;
+  version: number;
+  at: string;
+  idempotencyKey?: string;
+};
+
+export type ProcessedMutation = {
+  key: string;
+  action: string;
+  version: number;
+  outcome: string;
+};
 
 export type RoomState = {
   revision?: number;
   proposal?: Proposal | null;
+  lastEvent?: RoomEvent | null;
+  processedMutations?: ProcessedMutation[];
   id: string;
   label: string;
   createdAt: string;
@@ -210,7 +238,10 @@ export function serializeRoomForRole(room: RoomState, role: Role) {
     label: room.label,
     role,
     revision: room.revision ?? 0,
-    proposal: bothLocked ? (room.proposal ?? null) : null,
+    proposal: bothLocked
+      ? normalizeProposal(room.proposal, room.version)
+      : null,
+    lastEvent: bothLocked ? (room.lastEvent ?? null) : null,
     createdAt: room.createdAt,
     version: room.version,
     phase: room.phase,

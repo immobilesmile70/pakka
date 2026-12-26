@@ -91,26 +91,16 @@ async function main() {
     ).toBeLessThanOrEqual(390);
     await mobilePage.screenshot({ path: output + "/comparison-mobile.png" });
 
-    // 4. Clarification stage + GST math + source excerpts + clarity advisory check
+    // 4. Clarification stage + canonical composer (redundant Edit modal removed!) + Details disclosure
     await pageA
       .getByRole("button", { name: "Resolve differences", exact: true })
       .click();
     await expect(pageA.locator(".stage--clarify")).toBeVisible();
-    await pageA.getByRole("button", { name: "Edit", exact: true }).click();
-    await expect(pageA.locator(".clarify-question")).toBeVisible();
-    await expect(pageA.locator(".clarify-impact")).toBeVisible();
+    await expect(pageA.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
     await pageA.waitForTimeout(350);
     await pageA.screenshot({ path: output + "/clarify-gst.png" });
-
-    // Quick-check advisory warning on vague resolution "soon"
-    const agreeInput = pageA.getByRole("textbox", { name: /Agreed/i });
-    await agreeInput.fill("Will finalize soon");
-    await pageA.getByRole("button", { name: /Check clarity/i }).click();
-    await expect(pageA.locator(".clarify-advisory")).toBeVisible({
-      timeout: 30000,
-    });
     console.log(
-      "Demo picker, snapshot reveal, row math insight, and clarity check passed.",
+      "Demo picker, snapshot reveal, row math insight, and canonical clarify view passed.",
     );
 
     // Reset home for Blind Two-Party Room E2E
@@ -204,29 +194,29 @@ async function main() {
       .getByLabel("Reply to mediator")
       .fill("We agreed on fifty thousand plus eighteen percent GST.");
     await pageA.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(pageA.locator(".proposal")).toContainText("₹59,000", {
+    await expect(
+      pageA.locator("[data-mediation-state='awaiting_local_confirmation']"),
+    ).toContainText("₹59,000", {
       timeout: 60000,
-    });
-    await expect(pageB.locator(".proposal")).toContainText("₹59,000", {
-      timeout: 15000,
     });
     await pageA.waitForTimeout(300);
     await pageA.screenshot({ path: output + "/gst-proposal.png" });
-    await pageB.waitForTimeout(300);
-    await pageB.screenshot({ path: output + "/two-device-sync.png" });
-    // Capture mutual approval after A approves first
-    await pageA.locator(".proposal .btn").click();
-    await expect(pageA.locator(".guide-title")).toContainText(
-      "Waiting for Participant B to agree.",
-      { timeout: 15000 },
-    );
-    await expect(pageB.locator(".proposal .btn")).toContainText("Participant B", {
+    await pageA.getByRole("button", { name: "Send to Participant B" }).click();
+    await expect(pageA.locator(".guide.is-waiting-screen")).toBeVisible({
       timeout: 15000,
     });
+    await expect(pageB.locator(".guide.is-incoming-screen")).toContainText(
+      "₹59,000",
+      { timeout: 15000 },
+    );
     await pageA.waitForTimeout(300);
     await pageA.screenshot({ path: output + "/mutual-approval.png" });
-    await pageB.locator(".proposal .btn").click();
-    await expect(pageA.locator(".proposal")).toHaveCount(0, { timeout: 12000 });
+    await pageB.waitForTimeout(300);
+    await pageB.screenshot({ path: output + "/two-device-sync.png" });
+    await pageB.getByRole("button", { name: "Accept", exact: true }).click();
+    await expect(pageA.locator(".guide.is-waiting-screen")).toHaveCount(0, {
+      timeout: 12000,
+    });
     await pageA.waitForTimeout(600);
     await resolveTogether(pageA, pageB);
     await expect(pageB.locator(".stage--agreement")).toBeVisible({

@@ -7,6 +7,9 @@ export type FieldState =
   | "listening"
   | "ready"
   | "waiting"
+  | "awaiting"
+  | "incoming"
+  | "reconnecting"
   | "comparing"
   | "conflict"
   | "clarifying"
@@ -29,6 +32,7 @@ type Params = {
   particles: number;
   activeA: number;
   activeB: number;
+  breathAmt: number;
 };
 
 function targetFor(state: FieldState, activeSide: "a" | "b"): Params {
@@ -52,6 +56,7 @@ function targetFor(state: FieldState, activeSide: "a" | "b"): Params {
             particles: 0.48,
             activeA: 1,
             activeB: 0,
+            breathAmt: 0,
           }
         : {
             aX: -0.72,
@@ -70,6 +75,7 @@ function targetFor(state: FieldState, activeSide: "a" | "b"): Params {
             particles: 0.48,
             activeA: 0,
             activeB: 1,
+            breathAmt: 0,
           };
     case "ready":
       return activeSide === "a"
@@ -90,6 +96,7 @@ function targetFor(state: FieldState, activeSide: "a" | "b"): Params {
             particles: 0.12,
             activeA: 0.35,
             activeB: 0,
+            breathAmt: 0,
           }
         : {
             aX: -0.74,
@@ -108,6 +115,7 @@ function targetFor(state: FieldState, activeSide: "a" | "b"): Params {
             particles: 0.12,
             activeA: 0,
             activeB: 0.35,
+            breathAmt: 0,
           };
     case "waiting":
       return {
@@ -127,6 +135,69 @@ function targetFor(state: FieldState, activeSide: "a" | "b"): Params {
         particles: 0.22,
         activeA: 0.2,
         activeB: 0.35,
+        breathAmt: 0.45,
+      };
+    case "awaiting":
+      // Calm, organic breathing state for waiting on another person — not AI processing.
+      return {
+        aX: activeSide === "a" ? -0.34 : -0.44,
+        aY: 0.04,
+        bX: activeSide === "b" ? 0.34 : 0.44,
+        bY: -0.04,
+        aRad: 0.78,
+        bRad: 0.78,
+        aStr: activeSide === "a" ? 0.28 : 0.2,
+        bStr: activeSide === "b" ? 0.28 : 0.2,
+        turb: 0.16,
+        speed: 0.11,
+        tension: 0,
+        agree: 0,
+        focus: 0.44,
+        particles: 0.08,
+        activeA: activeSide === "a" ? 0.4 : 0.2,
+        activeB: activeSide === "b" ? 0.4 : 0.2,
+        breathAmt: 1.0,
+      };
+    case "incoming":
+      // Poised, clear decision surface with gentle central cotton-paper light.
+      return {
+        aX: -0.4,
+        aY: 0.06,
+        bX: 0.4,
+        bY: 0.06,
+        aRad: 0.68,
+        bRad: 0.68,
+        aStr: 0.23,
+        bStr: 0.23,
+        turb: 0.18,
+        speed: 0.14,
+        tension: 0,
+        agree: 0.1,
+        focus: 0.72,
+        particles: 0.09,
+        activeA: 0.25,
+        activeB: 0.25,
+        breathAmt: 0.35,
+      };
+    case "reconnecting":
+      return {
+        aX: -0.52,
+        aY: 0.02,
+        bX: 0.52,
+        bY: -0.02,
+        aRad: 0.62,
+        bRad: 0.62,
+        aStr: 0.17,
+        bStr: 0.17,
+        turb: 0.14,
+        speed: 0.12,
+        tension: 0.12,
+        agree: 0,
+        focus: 0.5,
+        particles: 0.04,
+        activeA: 0,
+        activeB: 0,
+        breathAmt: 0.65,
       };
     case "comparing":
       return {
@@ -146,6 +217,7 @@ function targetFor(state: FieldState, activeSide: "a" | "b"): Params {
         particles: 0.96,
         activeA: 0.5,
         activeB: 0.5,
+        breathAmt: 0,
       };
     case "conflict":
       return {
@@ -165,6 +237,7 @@ function targetFor(state: FieldState, activeSide: "a" | "b"): Params {
         particles: 0.26,
         activeA: 0,
         activeB: 0,
+        breathAmt: 0,
       };
     case "clarifying":
       return {
@@ -184,6 +257,7 @@ function targetFor(state: FieldState, activeSide: "a" | "b"): Params {
         particles: 0.2,
         activeA: 0,
         activeB: 0,
+        breathAmt: 0,
       };
     case "agreed":
       return {
@@ -203,6 +277,7 @@ function targetFor(state: FieldState, activeSide: "a" | "b"): Params {
         particles: 0.42,
         activeA: 0,
         activeB: 0,
+        breathAmt: 0.25,
       };
     default:
       return {
@@ -222,6 +297,7 @@ function targetFor(state: FieldState, activeSide: "a" | "b"): Params {
         particles: 0.18,
         activeA: 0,
         activeB: 0,
+        breathAmt: 0,
       };
   }
 }
@@ -251,6 +327,7 @@ uniform float uFocus;
 uniform float uAmp;
 uniform float uActiveA;
 uniform float uActiveB;
+uniform float uBreath;
 
 vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
 vec2 mod289(vec2 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
@@ -319,8 +396,8 @@ void main() {
   vec2 aCenter = uAPos * vec2(min(aspect, 1.65), 1.0) * 0.92;
   vec2 bCenter = uBPos * vec2(min(aspect, 1.65), 1.0) * 0.92;
 
-  float aBoost = 1.0 + uAmp * 0.24 * uActiveA;
-  float bBoost = 1.0 + uAmp * 0.24 * uActiveB;
+  float aBoost = 1.0 + uAmp * 0.24 * uActiveA + uBreath * 0.095;
+  float bBoost = 1.0 + uAmp * 0.24 * uActiveB + uBreath * 0.085;
 
   float dA = length((warped - aCenter) / max(uARad * aBoost, 0.2));
   float dB = length((warped - bCenter) / max(uBRad * bBoost, 0.2));
@@ -363,17 +440,19 @@ void main() {
 
   // Restrained vermilion separation seam on conflict
   if (uTension > 0.01) {
-    float seam = exp(-pow(abs(warped.x) * 3.8 + r.y * 0.55, 2.0));
+    float sx = abs(warped.x) * 3.8 + r.y * 0.55;
+    float seam = exp(-(sx * sx));
     float seamV = smoothstep(1.15, 0.15, abs(warped.y));
     float sMask = seam * seamV * uTension;
     col = mix(col, vermilion, clamp(sMask * 0.22, 0.0, 0.22));
     col = mix(col, amber, clamp(sMask * 0.08, 0.0, 0.08));
   }
 
-  // Calm focal band during clarification (subtle bright cotton paper highlight)
+  // Calm focal band during clarification / waiting (subtle bright cotton paper highlight)
   if (uFocus > 0.01) {
-    float band = exp(-pow(p.y * 1.7, 2.0)) * centerMask;
-    col = mix(col, warmLight, band * uFocus * 0.28);
+    float py = p.y * 1.7;
+    float band = exp(-(py * py)) * centerMask;
+    col = mix(col, warmLight, band * (uFocus * 0.28 + uBreath * 0.08));
   }
 
   // Agreement halo bloom from center
@@ -583,6 +662,7 @@ export function LivingField({
       uAmp: gl.getUniformLocation(fieldProg, "uAmp"),
       uActiveA: gl.getUniformLocation(fieldProg, "uActiveA"),
       uActiveB: gl.getUniformLocation(fieldProg, "uActiveB"),
+      uBreath: gl.getUniformLocation(fieldProg, "uBreath"),
     };
 
     const pLoc = {
@@ -602,6 +682,7 @@ export function LivingField({
     const current: Params = { ...targetRef.current };
     let smoothAmp = 0;
     let simTime = 1.4;
+    let breathTime = 0;
     let lastTs = 0;
     let raf = 0;
     let pixelRatio = 1;
@@ -624,7 +705,7 @@ export function LivingField({
       gl.viewport(0, 0, canvas.width, canvas.height);
     }
 
-    function render(p: Params, t: number, amp: number) {
+    function render(p: Params, t: number, amp: number, breath: number) {
       if (!gl || !canvas) return;
       gl.disable(gl.BLEND);
       gl.useProgram(fieldProg);
@@ -647,6 +728,7 @@ export function LivingField({
       gl.uniform1f(fLoc.uAmp, amp);
       gl.uniform1f(fLoc.uActiveA, p.activeA);
       gl.uniform1f(fLoc.uActiveB, p.activeB);
+      gl.uniform1f(fLoc.uBreath, breath);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
 
       if (p.particles > 0.02) {
@@ -675,7 +757,7 @@ export function LivingField({
       if (disposed || !reduced) return;
       Object.assign(current, targetRef.current);
       resize();
-      render(current, simTime, 0);
+      render(current, simTime, 0, 0);
     }
     drawStaticRef.current = drawStatic;
 
@@ -697,8 +779,11 @@ export function LivingField({
       const ampDamp = rawAmp > smoothAmp ? 1 - Math.exp(-16 * dt) : 1 - Math.exp(-6 * dt);
       smoothAmp += (rawAmp - smoothAmp) * ampDamp;
 
-      simTime += dt * (0.28 + current.speed * 1.15);
-      render(current, simTime, smoothAmp);
+      simTime += dt * (0.24 + current.speed * 1.15);
+      // Slow ~6.8s organic breathing wave for waiting/incoming states.
+      breathTime += dt * 0.92;
+      const breath = (0.5 + 0.5 * Math.sin(breathTime)) * current.breathAmt;
+      render(current, simTime, smoothAmp, breath);
       raf = requestAnimationFrame(tick);
     }
 
@@ -710,7 +795,7 @@ export function LivingField({
 
     const onResize = () => {
       resize();
-      if (reduced) render(targetRef.current, simTime, 0);
+      if (reduced) render(targetRef.current, simTime, 0, 0);
     };
     const onVisibility = () => {
       visible = document.visibilityState === "visible";
@@ -759,7 +844,7 @@ export function LivingField({
     observer.observe(canvas);
 
     resize();
-    if (reduced) render(current, simTime, 0);
+    if (reduced) render(current, simTime, 0, 0);
     else startLoop();
 
     window.addEventListener("resize", onResize);

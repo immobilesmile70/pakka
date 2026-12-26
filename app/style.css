@@ -3924,3 +3924,383 @@ dialog.mediator-panel.is-compact {
 .reply input::placeholder {
   color: var(--ink-soft);
 }
+
+/* ==========================================================================
+   Online Mediation Handoff — Waiting, Incoming, Counteroffer & Transitions
+   ========================================================================== */
+
+.living-field--fallback[data-field-state="awaiting"] {
+  background:
+    radial-gradient(circle at 30% 48%, rgba(113, 157, 190, 0.2), transparent 56%),
+    radial-gradient(circle at 70% 52%, rgba(239, 184, 104, 0.18), transparent 56%),
+    var(--ivory);
+}
+
+.living-field--fallback[data-field-state="incoming"] {
+  background:
+    radial-gradient(circle at 50% 46%, rgba(253, 251, 246, 0.72), transparent 55%),
+    radial-gradient(circle at 22% 52%, rgba(113, 157, 190, 0.16), transparent 50%),
+    radial-gradient(circle at 78% 52%, rgba(239, 184, 104, 0.16), transparent 50%),
+    var(--ivory);
+}
+
+.living-field--fallback[data-field-state="reconnecting"] {
+  background:
+    radial-gradient(circle at 50% 50%, rgba(23, 42, 64, 0.05), transparent 60%),
+    var(--ivory);
+}
+
+.guide-stage-slot {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.guide-phase {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(11px, 1.95vh, 20px);
+}
+
+.guide-phase--waiting,
+.guide-phase--incoming,
+.guide-phase--resolved {
+  padding-block: clamp(6px, 2vh, 20px);
+  gap: clamp(16px, 2.8vh, 26px);
+}
+
+.guide.is-waiting-screen,
+.guide.is-incoming-screen,
+.guide.is-resolved-screen {
+  justify-content: center;
+  min-height: min(64dvh, 560px);
+}
+
+.guide-composer-region {
+  width: 100%;
+  overflow: hidden;
+}
+
+.guide-composer-inner {
+  width: 100%;
+  padding: 4px 2px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(10px, 1.6vh, 15px);
+}
+
+/* Shared-element proposal typography */
+.proposal-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: min(100%, 620px);
+  padding: 6px 12px;
+}
+
+.proposal-hero small {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--ink-soft);
+}
+
+.proposal-hero-value {
+  margin: 0;
+  font: 560 clamp(1.35rem, 2.6vw, 2.05rem)/1.28 var(--font-display);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.proposal-hero-value--incoming {
+  font-size: clamp(1.75rem, 3.4vw, 2.85rem);
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+}
+
+:root:not([lang="en"]) .proposal-hero-value,
+:root:not([lang="en"]) .proposal-hero-value--incoming {
+  line-height: 1.42;
+  letter-spacing: 0;
+}
+
+.proposal-hero-value.is-agreed {
+  color: var(--agreed-ink);
+}
+
+.proposal-hero-math {
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.proposal-hero-math b {
+  color: var(--ink);
+}
+
+.waiting-support {
+  max-width: 520px;
+  text-wrap: balance;
+}
+
+.waiting-actions {
+  margin-top: 8px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.incoming-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+/* Counteroffer context anchor */
+.counter-context {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px 10px;
+  max-width: min(100%, 580px);
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--rule);
+  background: rgba(253, 251, 246, 0.72);
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
+.counter-context small {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.counter-context span {
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* Resolved transition seal */
+.resolved-seal {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--agreed);
+  color: var(--paper);
+  display: grid;
+  place-items: center;
+}
+
+/* Clickable A/B options — seamless editorial style */
+.option-card {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  padding: 8px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.14s ease;
+}
+
+.option-card.option-a {
+  border-right: 1px solid var(--rule-strong);
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.option-card.option-b {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.option-card:enabled:hover {
+  background: rgba(253, 251, 246, 0.72);
+}
+
+.option-card:enabled:active {
+  transform: scale(0.985);
+}
+
+.option-card:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Lightweight disclosure */
+.disclosure-wrap {
+  width: min(100%, 600px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.disclosure-toggle svg {
+  transition: transform 0.2s ease;
+}
+
+.disclosure-toggle svg.is-flipped {
+  transform: rotate(180deg);
+}
+
+.disclosure-body {
+  width: 100%;
+  overflow: hidden;
+}
+
+/* Reconnecting calm banner */
+.reconnect-banner {
+  width: min(100%, 620px);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(122, 80, 16, 0.25);
+  background: var(--side-b-wash);
+  color: var(--ink);
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.reconnect-banner .text-action {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.reconnect-banner > div {
+  display: grid;
+  gap: 2px;
+}
+
+.reconnect-banner strong {
+  font-size: 0.84rem;
+  color: var(--side-b-ink);
+}
+
+.reconnect-banner span {
+  font-size: 0.79rem;
+  color: var(--ink-soft);
+}
+
+/* Live mediator dialog entrance & recovery */
+.med-recovery {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.med-draft-note {
+  margin-bottom: 8px;
+  color: var(--side-a-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.mediator-panel[open]:not(.is-compact) {
+    animation: med-panel-in 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  dialog.mediator-panel[open].is-compact {
+    animation: med-dock-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  dialog.sheet[open] {
+    animation: sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  dialog.sheet[open]::backdrop,
+  dialog.mediator-panel[open]::backdrop {
+    animation: backdrop-fade 0.2s ease;
+  }
+}
+
+@keyframes med-panel-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(50% + 12px)) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 50%) scale(1);
+  }
+}
+
+@keyframes med-dock-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 720px) {
+  .incoming-actions {
+    width: 100%;
+    flex-direction: column;
+  }
+  .incoming-actions .btn {
+    width: 100%;
+  }
+  .option-card {
+    padding: 6px 10px;
+  }
+  .reconnect-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .option-card,
+  .disclosure-toggle svg {
+    transition: none;
+  }
+}
+

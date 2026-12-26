@@ -21,11 +21,12 @@ import { canAutoAccept, issues, summary, type Row } from "../lib/summary";
 import { DEMO_SCENARIOS, type DemoScenario } from "../lib/demo-scenarios";
 import type { ReceiptChange, ReceiptMeta } from "../lib/receipt";
 import { guideUI } from "../lib/guide-ui";
+import { handoffUI } from "../lib/handoff-ui";
 import { dialogUI } from "../lib/dialog-ui";
 import { UI } from "../lib/ui";
 import { EXTRA_UI } from "../lib/ui-extra";
 import { LanguagePicker, message, post } from "./controls";
-import { Guide } from "./components/Guide";
+import { Guide, type ResolvedBeat } from "./components/Guide";
 import { RoomAccount } from "./components/RoomAccount";
 import { Presence } from "./components/Presence";
 import {
@@ -34,9 +35,16 @@ import {
   type Proposal,
   type Decision,
 } from "../lib/resolution";
+import {
+  buildMediatorContext,
+  createMutationKey,
+  type LocalDraft,
+  type MediationState,
+} from "../lib/mediation-state";
+import type { RoomEvent } from "../lib/rooms";
 import { LivingField, type FieldState } from "./components/LivingField";
 import { StageHeader } from "./components/StageHeader";
-import { VoiceCapture } from "./components/VoiceCapture";
+import { VoiceCapture, DictateControl } from "./components/VoiceCapture";
 import { CompareReveal } from "./components/CompareReveal";
 import { ClarifyStage } from "./components/ClarifyStage";
 import { AgreementStage } from "./components/AgreementStage";
@@ -81,8 +89,10 @@ type ActiveSheet =
 
 type LiveRoomPayload = {
   proposal: Proposal | null;
+  lastEvent?: RoomEvent | null;
   revision: number;
   outcome?: string;
+  deduplicated?: boolean;
   id: string;
   label: string;
   role: Side;
@@ -146,6 +156,16 @@ export default function Workspace({ configured }: { configured: boolean }) {
   const [dictateLanguage, setDictateLanguage] = useState<Language>("en");
   const [focus, setFocus] = useState<number>();
   const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [localDraft, setLocalDraft] = useState<LocalDraft | null>(null);
+  const [counteringProposalId, setCounteringProposalId] = useState<
+    string | null
+  >(null);
+  const [resolvedBeat, setResolvedBeat] = useState<ResolvedBeat | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [sendingProposal, setSendingProposal] = useState(false);
+  const [acceptingProposal, setAcceptingProposal] = useState(false);
+  const [mediationState, setMediationState] =
+    useState<MediationState>("ready");
   const [speaker, setSpeaker] = useState<Side>("a");
   const [lastReply, setLastReply] = useState<{
     index: number;
@@ -154,6 +174,13 @@ export default function Workspace({ configured }: { configured: boolean }) {
   }>();
   const [notice, setNotice] = useState("");
   const latest = useRef({ id: "", revision: -1, version: -1, reviewed: false });
+  const lastEventKey = useRef("");
+  const resolvedTimer = useRef<number | undefined>(undefined);
+  const pendingAdvance = useRef<{
+    rows: Row[];
+    reviewed: boolean;
+    after?: number;
+  } | null>(null);
   const session = useRef(0);
   const mutating = useRef(false);
   const [dock, setDock] = useState<"closed" | "expanded" | "compact">("closed");
@@ -192,10 +219,74 @@ export default function Workspace({ configured }: { configured: boolean }) {
 
   const t = UI[homeLanguage];
   const g = guideUI[homeLanguage];
+  const h = handoffUI[homeLanguage];
   const d = dialogUI[homeLanguage];
   const tx = EXTRA_UI[homeLanguage];
   const gRef = useRef(g);
   gRef.current = g;
+  const hRef = useRef(h);
+  hRef.current = h;
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  const clearResolvedBeat = useCallback(() => {
+    if (resolvedTimer.current !== undefined) {
+      clearTimeout(resolvedTimer.current);
+      resolvedTimer.current = undefined;
+    }
+    const pending = pendingAdvance.current;
+    pendingAdvance.current = null;
+    setResolvedBeat(null);
+    if (pending) {
+      const idx = nextIssue(pending.rows, pending.after);
+      setFocus(idx);
+      if (idx === undefined && pending.reviewed) {
+        setDock("closed");
+        setInCall(false);
+        setStage("confirm");
+      } else {
+        setStage("clarify");
+      }
+    }
+  }, []);
+
+  const triggerResolvedBeat = useCallback(
+    (
+      beat: ResolvedBeat,
+      nextRows: Row[],
+      nextReviewed: boolean,
+      after?: number,
+    ) => {
+      if (resolvedTimer.current !== undefined) {
+        clearTimeout(resolvedTimer.current);
+      }
+      pendingAdvance.current = {
+        rows: nextRows,
+        reviewed: nextReviewed,
+        after,
+      };
+      setResolvedBeat(beat);
+      setStage("clarify");
+      const reduced =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      resolvedTimer.current = window.setTimeout(
+        () => {
+          resolvedTimer.current = undefined;
+          clearResolvedBeat();
+        },
+        reduced ? 600 : 1650,
+      );
+    },
+    [clearResolvedBeat],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (resolvedTimer.current !== undefined)
+        clearTimeout(resolvedTimer.current);
+    };
+  }, []);
 
   function cancelAutoAdvance() {
     if (autoTimer.current !== undefined) {
@@ -216,68 +307,144 @@ export default function Workspace({ configured }: { configured: boolean }) {
     }, 1600);
   }
 
-  const syncFromLiveRoom = useCallback((r: LiveRoomPayload, epoch?: number) => {
-    if (epoch !== undefined && session.current !== epoch) return;
-    const last = latest.current;
-    if (last.id === r.id && last.revision >= r.revision) return;
-    latest.current = {
-      id: r.id,
-      revision: r.revision,
-      version: r.comparison ? r.version : -1,
-      reviewed: r.reviewed,
-    };
-    setRoomDraftMode("live");
-    setRoomId(r.id);
-    setRoomLabel(r.label);
-    setRoomRole(r.role);
-    setVersion(r.version);
-    setOtherLocked(r.otherLocked);
-    setSeatBJoined(r.seatBJoined);
-    setChecked({ a: !!r.confirmations.a, b: !!r.confirmations.b });
-    setConfirmTimes(r.confirmations);
-    setHistory(r.history || []);
-    setMode("blind-room-live");
-    setIsSnapshot(false);
-    if (r.submissions.a || r.submissions.b) {
-      setPeople({
-        a: r.submissions.a
-          ? { text: r.submissions.a.text, language: r.submissions.a.language }
-          : { text: "", language: "en" },
-        b: r.submissions.b
-          ? { text: r.submissions.b.text, language: r.submissions.b.language }
-          : { text: "", language: "en" },
-      });
-    }
-    if (r.comparison && r.rows.length > 0) {
-      setProposal(r.proposal);
-      if (
-        last.id !== r.id ||
-        last.version !== r.version ||
-        last.reviewed !== r.reviewed
-      ) {
-        setFocus(r.proposal?.index ?? nextIssue(r.rows));
-        setActiveSheet(null);
-        setNotice(
-          !r.proposal &&
-            last.version !== r.version &&
-            r.history.at(-1)?.version === r.version &&
-            r.history.at(-1)?.value !== "(added term)"
-            ? gRef.current.resolvedTopic(r.history.at(-1)!.topic)
-            : "",
-        );
-        const needsReview =
-          !!r.proposal || nextIssue(r.rows) !== undefined || !r.reviewed;
-        if (!needsReview) {
+  const syncFromLiveRoom = useCallback(
+    (r: LiveRoomPayload, epoch?: number) => {
+      if (epoch !== undefined && session.current !== epoch) return;
+      const last = latest.current;
+      if (last.id === r.id && last.revision >= r.revision) return;
+      const isInitialSync = last.id !== r.id || last.version === -1;
+      latest.current = {
+        id: r.id,
+        revision: r.revision,
+        version: r.comparison ? r.version : -1,
+        reviewed: r.reviewed,
+      };
+      setReconnecting(false);
+      setRoomDraftMode("live");
+      setRoomId(r.id);
+      setRoomLabel(r.label);
+      setRoomRole(r.role);
+      setVersion(r.version);
+      setOtherLocked(r.otherLocked);
+      setSeatBJoined(r.seatBJoined);
+      setChecked({ a: !!r.confirmations.a, b: !!r.confirmations.b });
+      setConfirmTimes(r.confirmations);
+      setHistory(r.history || []);
+      setMode("blind-room-live");
+      setIsSnapshot(false);
+      if (r.submissions.a || r.submissions.b) {
+        setPeople({
+          a: r.submissions.a
+            ? { text: r.submissions.a.text, language: r.submissions.a.language }
+            : { text: "", language: "en" },
+          b: r.submissions.b
+            ? { text: r.submissions.b.text, language: r.submissions.b.language }
+            : { text: "", language: "en" },
+        });
+      }
+      if (r.comparison && r.rows.length > 0) {
+        const ev = r.lastEvent;
+        const evKey = ev
+          ? `${ev.version}:${ev.type}:${ev.proposalId ?? ""}:${ev.at}`
+          : "";
+        const isNewEvent = !isInitialSync && !!evKey && evKey !== lastEventKey.current;
+        if (evKey) lastEventKey.current = evKey;
+
+        setProposal(r.proposal);
+        // Any pending server proposal stops live voice capture so neither side sits on an open mic.
+        if (r.proposal) {
           setDock("closed");
           setInCall(false);
         }
-        setStage(needsReview ? "clarify" : "confirm");
+
+        const otherLabel =
+          r.role === "a" ? tRef.current.participantB : tRef.current.participantA;
+
+        if (
+          last.id !== r.id ||
+          last.version !== r.version ||
+          last.reviewed !== r.reviewed
+        ) {
+          const accepted =
+            isNewEvent &&
+            ev?.type === "proposal_accepted" &&
+            !r.proposal &&
+            !!ev.topic &&
+            !!ev.value;
+
+          if (ev?.type === "proposal_withdrawn" && isNewEvent) {
+            setCounteringProposalId(null);
+            setLocalDraft(null);
+            setNotice(
+              ev.by === r.role
+                ? hRef.current.youWithdrewNotice
+                : hRef.current.withdrewNotice(otherLabel),
+            );
+          } else if (ev?.type === "proposal_declined" && isNewEvent) {
+            setCounteringProposalId(null);
+            setLocalDraft(null);
+            setNotice(hRef.current.declinedNotice(otherLabel));
+          } else if (
+            (ev?.type === "proposal_sent" ||
+              ev?.type === "counteroffer_sent") &&
+            isNewEvent &&
+            ev.by === r.role
+          ) {
+            setLocalDraft(null);
+            setCounteringProposalId(null);
+            setNotice("");
+          } else if (!accepted) {
+            setNotice(
+              !r.proposal &&
+                last.version !== r.version &&
+                r.history.at(-1)?.version === r.version &&
+                r.history.at(-1)?.value !== "(added term)"
+                ? gRef.current.resolvedTopic(r.history.at(-1)!.topic)
+                : "",
+            );
+          }
+
+          if (r.proposal) {
+            setActiveSheet(null);
+            setFocus(r.proposal.index);
+            if (resolvedTimer.current !== undefined) {
+              clearTimeout(resolvedTimer.current);
+              resolvedTimer.current = undefined;
+              pendingAdvance.current = null;
+              setResolvedBeat(null);
+            }
+            setStage("clarify");
+          } else if (accepted) {
+            setActiveSheet(null);
+            setCounteringProposalId(null);
+            setLocalDraft(null);
+            setNotice("");
+            triggerResolvedBeat(
+              { topic: ev!.topic!, value: ev!.value!, version: r.version },
+              r.rows,
+              r.reviewed,
+              ev!.index,
+            );
+          } else {
+            const needsReview = nextIssue(r.rows) !== undefined || !r.reviewed;
+            if (needsReview) {
+              setFocus(nextIssue(r.rows));
+              setActiveSheet(null);
+              setStage("clarify");
+            } else {
+              setDock("closed");
+              setInCall(false);
+              setStage("confirm");
+            }
+          }
+        }
+        setResult(r.comparison);
+        setRows(r.rows);
+        setReviewed(r.reviewed);
       }
-      setResult(r.comparison);
-      setRows(r.rows);
-      setReviewed(r.reviewed);
-    }
-  }, []);
+    },
+    [triggerResolvedBeat],
+  );
 
   useEffect(() => {
     if (!notice) return;
@@ -402,31 +569,50 @@ export default function Workspace({ configured }: { configured: boolean }) {
     }
   }, [syncFromLiveRoom]);
 
-  // Poll live room when Participant A/B is inside a synced room
+  // Poll live room when Participant A/B is inside a synced room, with offline/reconnect handling.
   useEffect(() => {
     if (mode !== "blind-room-live" || !roomId || !roomToken) return;
     if (!["room-wait", "reveal", "clarify", "confirm"].includes(stage)) return;
     let active = true;
     const poll = async () => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        if (active) setReconnecting(true);
+        return;
+      }
       try {
         const res = await fetch(`/api/rooms/${roomId}`, {
           headers: { Authorization: `Bearer ${roomToken}` },
           cache: "no-store",
+          signal: AbortSignal.timeout(8000),
         });
         if (!active) return;
         if (!res.ok) throw new Error();
         const data: LiveRoomPayload = await res.json();
         if (!active) return;
         syncFromLiveRoom(data);
+        setReconnecting(false);
         setError((old) => (old === gRef.current.syncPaused ? "" : old));
       } catch {
-        if (active) setError(gRef.current.syncPaused);
+        if (active) {
+          setReconnecting(true);
+          setError(gRef.current.syncPaused);
+        }
       }
     };
-    const timer = window.setInterval(poll, 2300);
+    const onOffline = () => {
+      if (active) setReconnecting(true);
+    };
+    const onOnline = () => {
+      if (active) void poll();
+    };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    const timer = window.setInterval(poll, 1800);
     return () => {
       active = false;
       clearInterval(timer);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
     };
   }, [mode, roomId, roomToken, stage, syncFromLiveRoom]);
 
@@ -443,59 +629,113 @@ export default function Workspace({ configured }: { configured: boolean }) {
     }));
 
   const live = mode === "blind-room-live";
-  async function onDecision(command: Decision, by: Side, transcript?: string) {
+  async function onDecision(
+    command: Decision,
+    by: Side,
+    transcript?: string,
+  ): Promise<{ ok: boolean; action?: string; code?: string }> {
     if (mutating.current) return { ok: false };
     const current = session.current;
-    if (command.action === "update")
+    if (command.action === "update" || command.action === "send_proposal") {
       setLastReply(
         transcript
           ? { index: command.index, version: version + 1, text: transcript }
           : undefined,
       );
+    }
     setError("");
     if (live) {
       if (!roomToken || !roomId || by !== roomRole) return { ok: false };
+      const isSending =
+        command.action === "send_proposal" ||
+        (command.action === "update" && !!command.confirmSend);
+      const isAccepting = command.action === "approve";
+      const idempotencyKey =
+        command.idempotencyKey ?? createMutationKey(command.action);
       mutating.current = true;
       setRoomBusy(true);
+      if (isSending) setSendingProposal(true);
+      if (isAccepting) setAcceptingProposal(true);
       try {
-        const res = await fetch("/api/rooms/" + roomId + "/" + command.action, {
+        const bodyPayload: Record<string, unknown> = {
+          expectedVersion: version,
+          idempotencyKey,
+        };
+        if (
+          command.action === "update" ||
+          command.action === "send_proposal"
+        ) {
+          bodyPayload.index = command.index;
+          bodyPayload.value = command.value;
+          if (command.action === "send_proposal" || command.confirmSend) {
+            bodyPayload.confirmSend = true;
+          }
+          if (command.expectedProposalId !== undefined) {
+            bodyPayload.expectedProposalId = command.expectedProposalId;
+          }
+        } else if (command.proposalId) {
+          bodyPayload.proposalId = command.proposalId;
+        }
+        const endpointAction =
+          command.action === "send_proposal" ? "send_proposal" : command.action;
+        const res = await fetch(`/api/rooms/${roomId}/${endpointAction}`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Authorization: "Bearer " + roomToken,
           },
-          body: JSON.stringify({
-            expectedVersion: version,
-            ...(command.action === "update"
-              ? { index: command.index, value: command.value }
-              : {}),
-          }),
+          body: JSON.stringify(bodyPayload),
+          signal: AbortSignal.timeout(15000),
         });
-        const data = await res.json();
+        const data = (await res.json().catch(() => ({}))) as LiveRoomPayload & {
+          error?: string;
+          code?: string;
+          room?: LiveRoomPayload;
+        };
         if (current !== session.current) return { ok: false };
-        if (!res.ok)
-          throw new Error(data.error || g.couldNotSave);
+        if (!res.ok) {
+          if (data.room) {
+            syncFromLiveRoom(data.room);
+          }
+          const errMsg = data.error || g.couldNotSave;
+          setError(errMsg);
+          return { ok: false, code: data.code };
+        }
         syncFromLiveRoom(data);
+        setReconnecting(false);
         return { ok: true, action: data.outcome as string };
       } catch (e) {
-        if (current === session.current) setError(message(e));
-        return { ok: false };
+        if (current === session.current) {
+          const isTimeout =
+            (e as { name?: string })?.name === "TimeoutError" ||
+            (e as { name?: string })?.name === "AbortError";
+          setError(
+            isTimeout
+              ? "The request timed out. Tap retry to safely sync."
+              : message(e),
+          );
+          if (isTimeout) setReconnecting(true);
+        }
+        return { ok: false, code: "network_error" };
       } finally {
         mutating.current = false;
         setRoomBusy(false);
+        setSendingProposal(false);
+        setAcceptingProposal(false);
       }
     }
     const result = decide(rows, proposal, by, command);
     if (!result.ok) {
       setError(result.error);
-      return result;
+      return { ok: false, code: result.code };
     }
     setChecked({ a: false, b: false });
     setConfirmTimes({ a: null, b: null });
     setProposal(result.proposal);
     if (result.action !== "await_other") setVersion(version + 1);
-    if (result.action === "await_other")
+    if (result.action === "await_other") {
       setDictateLanguage(people[by === "a" ? "b" : "a"].language);
+    }
     if (result.action === "apply") {
       const { index, value, by: author } = result.applied;
       const topic = rows[index].topic;
@@ -510,15 +750,22 @@ export default function Workspace({ configured }: { configured: boolean }) {
           at: new Date().toISOString(),
         },
       ]);
-      setNotice(g.resolvedTopic(topic));
+      setNotice("");
       setSpeaker(by);
       setDictateLanguage(people[by].language);
-      advance(result.rows);
+      triggerResolvedBeat(
+        { topic, value, version: version + 1 },
+        result.rows,
+        reviewed,
+        index,
+      );
     } else if (result.proposal) {
       setSpeaker(result.proposal.by);
       setFocus(result.proposal.index);
       setStage("clarify");
-    } else advance(rows);
+    } else {
+      advance(rows);
+    }
     return { ok: true, action: result.action };
   }
 
@@ -529,8 +776,18 @@ export default function Workspace({ configured }: { configured: boolean }) {
   const hasConflictOrUnclear =
     rows.some((r) => r.status !== "aligned") || (result?.flags.length ?? 0) > 0;
 
+  const isOnlineHandoffFocused =
+    live &&
+    stage === "clarify" &&
+    !!roomRole &&
+    (!!resolvedBeat ||
+      (!!proposal &&
+        (proposal.approvals[roomRole] ||
+          (proposal.by !== roomRole && counteringProposalId !== proposal.id))));
+
   const fieldState: FieldState = useMemo(() => {
     if (isRecording) return "listening";
+    if (resolvedBeat) return "agreed";
     switch (stage) {
       case "home":
         return "idle";
@@ -541,7 +798,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
           : "waiting";
       case "ready":
       case "room-wait":
-        return "waiting";
+        return "awaiting";
       case "capture-b":
         return people.b.text.trim().length >= 2 ? "ready" : "waiting";
       case "processing":
@@ -551,6 +808,16 @@ export default function Workspace({ configured }: { configured: boolean }) {
           return "agreed";
         return hasConflictOrUnclear ? "conflict" : "ready";
       case "clarify":
+        if (live && reconnecting) return "reconnecting";
+        if (live && roomRole && proposal) {
+          if (proposal.approvals[roomRole]) return "awaiting";
+          if (
+            proposal.by !== roomRole &&
+            counteringProposalId !== proposal.id
+          ) {
+            return "incoming";
+          }
+        }
         return "clarifying";
       case "confirm":
         return bothConfirmed ? "agreed" : "clarifying";
@@ -559,10 +826,15 @@ export default function Workspace({ configured }: { configured: boolean }) {
     }
   }, [
     bothConfirmed,
+    counteringProposalId,
     hasConflictOrUnclear,
     isRecording,
+    live,
     openCount,
     people,
+    proposal,
+    reconnecting,
+    resolvedBeat,
     result?.flags.length,
     reviewed,
     roomRole,
@@ -599,6 +871,13 @@ export default function Workspace({ configured }: { configured: boolean }) {
 
   function startFresh() {
     session.current++;
+    if (resolvedTimer.current !== undefined) {
+      clearTimeout(resolvedTimer.current);
+      resolvedTimer.current = undefined;
+    }
+    pendingAdvance.current = null;
+    lastEventKey.current = "";
+    latest.current = { id: "", revision: -1, version: -1, reviewed: false };
     cancelAutoAdvance();
     clearRoomUrl();
     setReturnToEditor(false);
@@ -613,6 +892,15 @@ export default function Workspace({ configured }: { configured: boolean }) {
     setSnapshotDate(undefined);
     setVersion(1);
     setHistory([]);
+    setProposal(null);
+    setLocalDraft(null);
+    setCounteringProposalId(null);
+    setResolvedBeat(null);
+    setReconnecting(false);
+    setSendingProposal(false);
+    setAcceptingProposal(false);
+    setMediationState("ready");
+    setNotice("");
     setError("");
     setPeople({
       a: { language: homeLanguage, text: "" },
@@ -628,10 +916,23 @@ export default function Workspace({ configured }: { configured: boolean }) {
 
   function restartAll() {
     session.current++;
+    if (resolvedTimer.current !== undefined) {
+      clearTimeout(resolvedTimer.current);
+      resolvedTimer.current = undefined;
+    }
+    pendingAdvance.current = null;
+    lastEventKey.current = "";
     setLastReply(undefined);
     latest.current = { id: "", revision: -1, version: -1, reviewed: false };
     setFocus(undefined);
     setProposal(null);
+    setLocalDraft(null);
+    setCounteringProposalId(null);
+    setResolvedBeat(null);
+    setReconnecting(false);
+    setSendingProposal(false);
+    setAcceptingProposal(false);
+    setMediationState("ready");
     setSpeaker("a");
     setNotice("");
     setDictateLanguage("en");
@@ -937,16 +1238,32 @@ export default function Workspace({ configured }: { configured: boolean }) {
       const res = await fetch(`/api/rooms/${roomId}`, {
         headers: { Authorization: `Bearer ${roomToken}` },
         cache: "no-store",
+        signal: AbortSignal.timeout(8000),
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (epoch === session.current) {
+          setReconnecting(true);
+          setError(g.couldNotRefresh);
+        }
+        return;
+      }
       const data: LiveRoomPayload = await res.json();
       if (epoch !== session.current) return;
+      setReconnecting(false);
+      setError((old) =>
+        old === gRef.current.syncPaused || old === gRef.current.couldNotRefresh
+          ? ""
+          : old,
+      );
       syncFromLiveRoom(data);
       if (!data.comparison && data.locked.a && data.locked.b) {
         await triggerLiveRoomCompare();
       }
     } catch {
-      setError(g.couldNotRefresh);
+      if (epoch === session.current) {
+        setReconnecting(true);
+        setError(g.couldNotRefresh);
+      }
     }
   }
 
@@ -1089,8 +1406,26 @@ export default function Workspace({ configured }: { configured: boolean }) {
     setActiveSheet("reset");
   }
 
+  const activeMediatorRole: Side = live && roomRole ? roomRole : speaker;
+  const mediatorContext = useMemo(
+    () =>
+      buildMediatorContext({
+        mode: live ? "online_room" : "in_person",
+        role: activeMediatorRole,
+        rows,
+        issueIndex: focus,
+        version,
+        serverProposal: proposal,
+        localDraft,
+        state: mediationState,
+      }),
+    [live, activeMediatorRole, rows, focus, version, proposal, localDraft, mediationState],
+  );
+
   const showMediator =
-    dock !== "closed" && (stage === "reveal" || stage === "clarify");
+    dock !== "closed" &&
+    !isOnlineHandoffFocused &&
+    (stage === "reveal" || stage === "clarify");
   const openMediator = () => setDock("expanded");
 
   function leaveReview(next: "ready" | "confirm") {
@@ -1750,7 +2085,6 @@ export default function Workspace({ configured }: { configured: boolean }) {
               >
                 {focus !== undefined && rows[focus] ? (
                   <Guide
-                    key={[focus, version, homeLanguage].join("-")}
                     transcript={
                       lastReply?.index === focus &&
                       lastReply.version === version &&
@@ -1778,6 +2112,17 @@ export default function Workspace({ configured }: { configured: boolean }) {
                       setSpeaker(s);
                       setDictateLanguage(people[s].language);
                     }}
+                    localDraft={localDraft}
+                    onLocalDraftChange={setLocalDraft}
+                    counteringProposalId={counteringProposalId}
+                    onCounteringChange={setCounteringProposalId}
+                    resolvedBeat={resolvedBeat}
+                    onDismissResolved={clearResolvedBeat}
+                    reconnecting={reconnecting}
+                    onRetrySync={() => void refreshLiveRoom()}
+                    sendingProposal={sendingProposal}
+                    acceptingProposal={acceptingProposal}
+                    onStateChange={setMediationState}
                     onDecision={onDecision}
                     onSelect={openClarification}
                     onAll={() => setStage("reveal")}
@@ -1794,9 +2139,9 @@ export default function Workspace({ configured }: { configured: boolean }) {
                         ? () => setActiveSheet("demo")
                         : undefined
                     }
-                    snapshotDate={snapshotDate}
                     busy={roomBusy}
                     error={error}
+                    onClearError={() => setError("")}
                     notice={notice}
                   />
                 ) : (
@@ -1896,6 +2241,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
             siteLanguage={homeLanguage}
             t={t}
             compact={dock === "compact"}
+            mode={live ? "online_room" : "in_person"}
+            context={mediatorContext}
             onDock={setDock}
             onActive={setInCall}
             onSelect={(i) => {
@@ -1909,58 +2256,105 @@ export default function Workspace({ configured }: { configured: boolean }) {
                 live && roomRole ? roomRole : speaker,
               );
             }}
+            onSendProposal={
+              live && roomRole
+                ? async (index, value, source) => {
+                    const out = await onDecision(
+                      {
+                        action: "send_proposal",
+                        index,
+                        value,
+                        expectedProposalId: counteringProposalId ?? null,
+                      },
+                      roomRole,
+                      source,
+                    );
+                    if (out.ok) {
+                      setLocalDraft(null);
+                      setCounteringProposalId(null);
+                    }
+                    return out;
+                  }
+                : undefined
+            }
+            onAcceptProposal={
+              live && roomRole && proposal
+                ? async () =>
+                    onDecision(
+                      { action: "approve", proposalId: proposal.id },
+                      roomRole,
+                    )
+                : undefined
+            }
+            onCounteroffer={
+              live && proposal
+                ? () => {
+                    setCounteringProposalId(proposal.id);
+                    setDock("closed");
+                    setInCall(false);
+                  }
+                : undefined
+            }
+            onSwitchToText={() => {
+              window.setTimeout(
+                () => document.getElementById("mediator-reply")?.focus(),
+                80,
+              );
+            }}
           />
         )}
 
-        <footer className="bottombar no-print">
-          {stage === "home" ? (
-            <div className="home-foot">
-              <span className="privacy-line">
-                <LockKeyhole size={13} strokeWidth={1.9} />
-                {t.privacyLine}
-              </span>
-              <div className="foot-links">
-                <button
-                  type="button"
-                  className="text-action text-action--subtle"
-                  onClick={() => setActiveSheet("dub")}
-                >
-                  <AudioLines size={13} strokeWidth={1.9} />
-                  {t.translateRecording}
-                </button>
-                <span className="dot-sep" aria-hidden="true">
-                  ·
+        {!isOnlineHandoffFocused && (
+          <footer className="bottombar no-print">
+            {stage === "home" ? (
+              <div className="home-foot">
+                <span className="privacy-line">
+                  <LockKeyhole size={13} strokeWidth={1.9} />
+                  {t.privacyLine}
                 </span>
-                <button
-                  type="button"
-                  className="text-action text-action--subtle"
-                  onClick={() => {
-                    setAboutTab("how");
-                    setActiveSheet("about");
-                  }}
-                >
-                  {t.aboutAi}
-                </button>
+                <div className="foot-links">
+                  <button
+                    type="button"
+                    className="text-action text-action--subtle"
+                    onClick={() => setActiveSheet("dub")}
+                  >
+                    <AudioLines size={13} strokeWidth={1.9} />
+                    {t.translateRecording}
+                  </button>
+                  <span className="dot-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    className="text-action text-action--subtle"
+                    onClick={() => {
+                      setAboutTab("how");
+                      setActiveSheet("about");
+                    }}
+                  >
+                    {t.aboutAi}
+                  </button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="flow-foot">
-              <span>
-                {languages[homeLanguage]} · {modeBadgeLabel}
-              </span>
-              {stage !== "confirm" && (
-                <button
-                  type="button"
-                  className="text-action text-action--subtle"
-                  onClick={() => setActiveSheet("dub")}
-                >
-                  <AudioLines size={13} strokeWidth={1.8} />
-                  {t.translateRecording}
-                </button>
-              )}
-            </div>
-          )}
-        </footer>
+            ) : (
+              <div className="flow-foot">
+                <span>
+                  {languages[homeLanguage]} · {modeBadgeLabel}
+                </span>
+                {stage !== "confirm" && (
+                  <button
+                    type="button"
+                    className="text-action text-action--subtle"
+                    onClick={() => setActiveSheet("dub")}
+                  >
+                    <AudioLines size={13} strokeWidth={1.8} />
+                    {t.translateRecording}
+                  </button>
+                )}
+              </div>
+            )}
+          </footer>
+        )}
       </div>
 
       {/* Interactive Judge Demo Picker */}
@@ -2141,16 +2535,18 @@ export default function Workspace({ configured }: { configured: boolean }) {
                         )}
                       </div>
                       <div className="evidence-row-actions">
-                        <button
-                          type="button"
-                          className="text-action"
-                          onClick={() => {
-                            setActiveSheet(null);
-                            openClarification(i);
-                          }}
-                        >
-                          {t.edit}
-                        </button>
+                        {!proposal && (
+                          <button
+                            type="button"
+                            className="text-action"
+                            onClick={() => {
+                              setActiveSheet(null);
+                              openClarification(i);
+                            }}
+                          >
+                            {t.edit}
+                          </button>
+                        )}
                         {mode === "single-device-demo" &&
                           i >= result.terms.length && (
                             <button
@@ -2173,10 +2569,54 @@ export default function Workspace({ configured }: { configured: boolean }) {
                 </ul>
 
                 <div className="sheet-actions">
+                  {stage === "clarify" && focus !== undefined && !isOnlineHandoffFocused && (
+                    <DictateControl
+                      language={dictateLanguage}
+                      siteLanguage={homeLanguage}
+                      t={t}
+                      onApply={(value) => {
+                        setActiveSheet(null);
+                        if (live) {
+                          setLocalDraft({
+                            index: focus,
+                            value,
+                            inReplyTo: counteringProposalId ?? null,
+                          });
+                        } else {
+                          void onDecision(
+                            { action: "update", index: focus, value },
+                            speaker,
+                          );
+                        }
+                      }}
+                      onRecordingChange={setIsRecording}
+                      amplitudeRef={amplitudeRef}
+                    />
+                  )}
+                  {live &&
+                    roomRole &&
+                    proposal &&
+                    proposal.by !== roomRole &&
+                    !proposal.approvals[roomRole] && (
+                      <button
+                        type="button"
+                        className="text-action text-action--subtle"
+                        disabled={roomBusy}
+                        onClick={() => {
+                          setActiveSheet(null);
+                          void onDecision(
+                            { action: "decline", proposalId: proposal.id },
+                            roomRole,
+                          );
+                        }}
+                      >
+                        {h.declineProposal}
+                      </button>
+                    )}
                   <button
                     type="button"
                     className="btn btn--chip"
-                    disabled={rows.length >= 16}
+                    disabled={rows.length >= 16 || !!proposal}
                     onClick={() => void addExtraTerm()}
                   >
                     <Plus size={15} strokeWidth={1.9} />

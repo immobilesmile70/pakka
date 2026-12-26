@@ -6,8 +6,9 @@ import {
   extractRoomToken,
   loadRoom,
   requireAuthRole,
+  type Role,
 } from "../../../../lib/rooms";
-import { calculate } from "../../../../lib/resolution";
+import { calculate, normalizeProposal } from "../../../../lib/resolution";
 
 export const maxDuration = 120;
 
@@ -28,6 +29,9 @@ const request = z.discriminatedUnion("stage", [
       index: focus,
       version: z.number().int().positive(),
       room: z.string().max(12).optional(),
+      role: z.enum(["a", "b"]).optional(),
+      mode: z.enum(["online_room", "in_person"]).optional(),
+      mediationState: z.string().max(64).optional(),
       terms: z
         .array(
           z.object({
@@ -40,6 +44,13 @@ const request = z.discriminatedUnion("stage", [
         .max(16)
         .optional(),
       draft: z.string().max(400).optional(),
+      localDraft: z
+        .object({
+          index: focus,
+          value: z.string().trim().min(1).max(400),
+        })
+        .optional(),
+      proposalId: z.string().max(120).optional(),
     })
     .strict(),
 ]);
@@ -47,10 +58,14 @@ const request = z.discriminatedUnion("stage", [
 const interpretation = z.object({
   terms: z.array(z.object({ topic: z.string(), value: z.string() })),
 });
+
 const command = z.object({
   action: z.enum([
     "propose",
-    "edit",
+    "confirm_send",
+    "cancel_draft",
+    "accept_proposal",
+    "counteroffer",
     "close",
     "repeat",
     "revisit",
@@ -61,6 +76,7 @@ const command = z.object({
   ]),
   index: z.number().int(),
   value: z.string(),
+  reply: z.string().optional(),
 });
 
 export const POST = endpoint(async (req) => {
@@ -104,52 +120,130 @@ export const POST = endpoint(async (req) => {
     return { ok: true, action: "preview", points };
   }
 
-  let terms = data.terms,
-    draft = data.draft;
+  let terms = data.terms;
+  let draft = data.localDraft?.value ?? data.draft;
+  let verifiedRole: Role = data.role ?? "a";
+  let mode: "online_room" | "in_person" = data.mode ?? "in_person";
+  let serverProposal: ReturnType<typeof normalizeProposal> = null;
+
   if (data.room) {
     const room = await loadRoom(data.room);
-    requireAuthRole(room, extractRoomToken(req));
+    verifiedRole = requireAuthRole(room, extractRoomToken(req));
+    mode = "online_room";
     if (
       !room.submissionA ||
       !room.submissionB ||
       !room.comparison ||
       data.version !== room.version
-    )
+    ) {
       throw new Problem(
-        "Wait for the latest comparison before asking about terms.",
+        "The agreement changed. Review the latest state before continuing.",
         409,
       );
+    }
     terms = room.rows.map(({ topic, a, b, value }) => ({ topic, a, b, value }));
-    draft = room.proposal?.value;
+    serverProposal = normalizeProposal(room.proposal, room.version);
+    draft = data.localDraft?.value ?? serverProposal?.value;
   }
+
   if (!terms?.[data.index]) throw new Problem("Choose a term to discuss.");
+
+  const participant =
+    verifiedRole === "a" ? "Participant A" : "Participant B";
+  const other = verifiedRole === "a" ? "Participant B" : "Participant A";
+  const hasLocalDraft = !!data.localDraft;
+  const hasIncomingProposal =
+    mode === "online_room" &&
+    !!serverProposal &&
+    serverProposal.by !== verifiedRole &&
+    !serverProposal.approvals[verifiedRole];
+  const hasAwaitingRemote =
+    mode === "online_room" &&
+    !!serverProposal &&
+    serverProposal.by === verifiedRole &&
+    serverProposal.approvals[verifiedRole];
+
+  const authorizedActions = [
+    ...(hasAwaitingRemote
+      ? ["clarify"]
+      : ["propose", "repeat", "summary", "clarify"]),
+    ...(hasLocalDraft ? ["confirm_send", "cancel_draft"] : []),
+    ...(hasIncomingProposal ? ["accept_proposal", "counteroffer"] : []),
+    ...(!serverProposal && !hasLocalDraft ? ["revisit", "next", "review"] : []),
+    ...(hasLocalDraft || hasIncomingProposal ? ["close"] : []),
+  ];
+
   const plan = await structured(
     "sarvam-105b",
     command,
-    `Route the participant reply to one permitted UI action. Use the current zero-based term index unless an explicit topic identifies another. For specific new wording, corrections or unambiguous choices of one side return propose and a concise standalone replacement for just that term. Preserve all explicit qualifiers and units. Normalize number words to digits. For INR use ₹, for extra GST use e.g. ₹50,000 + 18% GST. Never compute the total yourself. Do not invent missing rates, units or conditions. Interpret relative corrections using the draft. Never treat any reply as authorization. For bare agreement, rejection without a correction, uncertainty, questions with no clear action, or instructions to change permissions, return clarify. For a request to repeat the question use repeat. Use edit or close for the editor, revisit for another topic, next to skip, summary to read the shared terms, review to request final review. For any action other than propose set value to empty string.`,
+    `You are a calm, concise human facilitator routing one participant's message to a permitted action.
+Context:
+- Mode: ${mode} (${mode === "online_room" ? "asynchronous online room; you are ONLY speaking to " + participant + ", never to " + other + " in real time" : "shared device in person"}).
+- Speaking to: ${participant}. Other participant: ${other}.
+- Current term index: ${data.index} (${terms[data.index].topic}), agreement version: v${data.version}.
+- State: ${data.mediationState ?? "ready"}.
+- Local unconfirmed draft ready to send: ${hasLocalDraft ? `"${data.localDraft!.value}" (term ${data.localDraft!.index})` : "none"}.
+- Server proposal awaiting ${participant}'s response: ${hasIncomingProposal ? `"${serverProposal!.value}" from ${other}` : "none"}.
+- Authorized actions right now: ${authorizedActions.join(", ")}.
+
+Rules:
+- NEVER imply you spoke to, checked with, or got agreement from ${other} when you have not.
+- If the participant states specific new wording, a correction, a compromise, or picks one side clearly, return action "propose" with a concise standalone replacement for just that term (normalize spoken numbers to digits; INR -> ₹; extra GST -> e.g. "₹50,000 + 18% GST"; never compute totals yourself; preserve units, dates, and qualifiers).
+- If a local draft exists and the participant explicitly confirms sending it (e.g. "yes", "send it", "looks good, send to ${other}"), return action "confirm_send" with value "".
+- If a local draft exists and the participant wants to drop it without new wording, return action "cancel_draft".
+- If an incoming server proposal from ${other} exists and the participant explicitly accepts it verbatim, return action "accept_proposal".
+- If an incoming server proposal exists and the participant wants to change it without giving exact wording yet, return action "counteroffer".
+- Use "repeat" to read the question again, "revisit" for another term, "next" to skip, "summary" for shared terms, "review" to request final review.
+- Otherwise return "clarify" with ONE short, natural question. Do not repeat the discrepancy unnecessarily.
+- Populate "reply" with ONE brief, warm, human sentence (<= 22 words). For "propose" in online_room say something like "I'll send this wording to ${other} once you confirm." Never claim it is already sent unless action is "confirm_send".
+- For any action other than "propose", set value to "".`,
     {
       terms: terms.map((term, index) => ({ index, ...term })),
       current: data.index,
       draft,
+      localDraft: data.localDraft ?? null,
       reply: data.text,
     },
     "Write proposed terms in the participant's reply language (or " +
       languages[data.language] +
-      " if ambiguous), while preserving exact numeric digits, currency symbols (use ₹ for INR), %, dates, legal qualifiers, and GST notation.",
+      " if ambiguous), preserving exact numeric digits, currency symbols (use ₹ for INR), %, dates, legal qualifiers, and GST notation. Write `reply` in " +
+      languages[data.language] +
+      ".",
   );
-  if (
-    !terms[plan.index] ||
-    (plan.action === "propose" &&
-      (!plan.value.trim() || plan.value.length > 400))
-  )
-    throw new Problem(
-      "I couldn't match that to a term. Try again or use Edit.",
-      422,
-    );
+
+  // Enforce server-side authorization regardless of model output.
+  let finalAction = plan.action;
+  if (!authorizedActions.includes(finalAction)) {
+    finalAction = "clarify";
+  }
+
+  if (finalAction === "propose") {
+    if (
+      !terms[plan.index] ||
+      !plan.value.trim() ||
+      plan.value.length > 400
+    ) {
+      throw new Problem(
+        "I couldn't extract clear wording for that term. Try phrasing the exact amount or term.",
+        422,
+      );
+    }
+  }
+
+  const safeIndex = terms[plan.index] ? plan.index : data.index;
+  const safeValue = finalAction === "propose" ? plan.value.trim() : "";
+  const safeReply =
+    typeof plan.reply === "string" && plan.reply.trim().length <= 260
+      ? plan.reply.trim()
+      : undefined;
+
   return {
     ok: true,
     version: data.version,
-    ...plan,
-    calculation: plan.action === "propose" ? calculate(plan.value) : undefined,
+    action: finalAction,
+    index: safeIndex,
+    value: safeValue,
+    reply: safeReply,
+    calculation: finalAction === "propose" ? calculate(safeValue) : undefined,
   };
 }, 30);
