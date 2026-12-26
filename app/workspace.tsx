@@ -153,7 +153,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
     text: string;
   }>();
   const [notice, setNotice] = useState("");
-  const latest = useRef({ id: "", revision: -1, version: -1 });
+  const latest = useRef({ id: "", revision: -1, version: -1, reviewed: false });
   const session = useRef(0);
   const mutating = useRef(false);
   const [dock, setDock] = useState<"closed" | "expanded" | "compact">("closed");
@@ -224,6 +224,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
       id: r.id,
       revision: r.revision,
       version: r.comparison ? r.version : -1,
+      reviewed: r.reviewed,
     };
     setRoomDraftMode("live");
     setRoomId(r.id);
@@ -249,11 +250,16 @@ export default function Workspace({ configured }: { configured: boolean }) {
     }
     if (r.comparison && r.rows.length > 0) {
       setProposal(r.proposal);
-      if (last.id !== r.id || last.version !== r.version) {
+      if (
+        last.id !== r.id ||
+        last.version !== r.version ||
+        last.reviewed !== r.reviewed
+      ) {
         setFocus(r.proposal?.index ?? nextIssue(r.rows));
         setActiveSheet(null);
         setNotice(
           !r.proposal &&
+            last.version !== r.version &&
             r.history.at(-1)?.version === r.version &&
             r.history.at(-1)?.value !== "(added term)"
             ? gRef.current.resolvedTopic(r.history.at(-1)!.topic)
@@ -623,7 +629,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
   function restartAll() {
     session.current++;
     setLastReply(undefined);
-    latest.current = { id: "", revision: -1, version: -1 };
+    latest.current = { id: "", revision: -1, version: -1, reviewed: false };
     setFocus(undefined);
     setProposal(null);
     setSpeaker("a");

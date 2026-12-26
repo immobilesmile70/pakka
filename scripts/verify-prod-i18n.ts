@@ -158,6 +158,7 @@ async function main() {
   };
 
   const onlyPairs = process.argv.includes("--pairs-only");
+  const pairFilter = process.argv.find((a) => a.startsWith("--pair="))?.slice(7);
   const matrixOnly = process.argv.includes("--matrix-only");
   const skipApi = process.argv.includes("--ui-only") || matrixOnly;
   const browser = await chromium.launch({
@@ -331,7 +332,12 @@ async function main() {
     }
 
     // 3. Mixed-language online rooms (all 6 requested pairs!)
-    for (const [langA, langB] of matrixOnly ? [] : PAIRS) {
+    const selectedPairs = matrixOnly
+      ? []
+      : pairFilter
+        ? PAIRS.filter(([a, b]) => `${a}+${b}` === pairFilter)
+        : PAIRS;
+    for (const [langA, langB] of selectedPairs) {
       const ctxA = await browser.newContext({ viewport: { width: 1366, height: 768 }, reducedMotion: "reduce" });
       const ctxB = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
       const pA = await ctxA.newPage();
@@ -439,7 +445,7 @@ async function main() {
       }
     }
   } finally {
-    if (!matrixOnly) {
+    if (!matrixOnly && !pairFilter && !onlyPairs) {
       writeFileSync("docs/prod-i18n-results.json", JSON.stringify(results, null, 2));
     }
     await browser.close();
