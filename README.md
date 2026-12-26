@@ -33,15 +33,36 @@ The guide uses the existing Sarvam 105B structured-output pipeline to route spee
 
 ---
 
-### Local verification on 26 December 2026
+### Production & local verification on 26 December 2026
 
-Lint, TypeScript, 23 offline tests, the offline evaluation and the production build passed. Chromium exercised the production build locally with separate participant sessions, private account previews, live comparison, a ₹59,000 GST proposal, independent approvals, receipt recovery after reload, a sealed handoff, Hindi readout and the WebGL fallback. The live microphone and call tests also passed locally. The call test needed a longer pause between the question and the synthetic compromise. These checks used local room storage. Redis and the public deployment were not exercised for this revision.
+- **Offline checks:** `npm run check`, `npm run lint`, `npm test` (**25/25 passing**, including dependent financial recalculation, room CAS concurrency, and 11-language dictionary completeness), `npm run eval:offline`, and `npm run build` passed.
+- **Production Redis live sync (`pakka-psi.vercel.app`):** Verified `{"storage":"redis","supportsLiveSync":true}` and passed 10/10 compare-and-set, blind-isolation (both lock orders + simultaneous submit retry), simultaneous `compare`, conflicting edits (`[200, 409]`), concurrent mutual approvals, confirmation reset, stale `409`, reload recovery, matching receipt ID (`PAKKA-3CB4EFD6E9`), and delete→`404` checks (`scripts/verify-prod-redis.ts`).
+- **All 11 languages on production (`docs/prod-i18n-results.json`):** Verified **11/11** languages end-to-end against deployed API routes (`account` interpretation, `compare`, typed GST `₹5,900` mediator guide, Mayura translation for 10/10 Indic targets, Bulbul audio, Saaras STT, and Dictate), **55/55** desktop/mobile viewport combinations (`1440×900`, `1366×768`, `390×844`, `360×800`, `320×640`) with zero horizontal overflow, plus all **6 mixed-language online rooms** (`en+hi`, `ta+te`, `gu+mr`, `bn+or`, `ml+kn`, `pa+en`) with independent UI/speaking languages and matching receipt IDs.
+- **All 11 Sarvam products on production:** Passed `browser.ts --cowork` (105B, Prism, GLM, Mayura, Bulbul, Cowork), `guide-voice.ts` (Saaras + 105B GST `₹59,000` preview + turn-taking), `voice.ts` (Voice Agents naming both disputed prices + verbatim `₹5,500` compromise + mutual approval), `media.ts --dub --voice` (microphone, Document AI PDF OCR, Dictate correction, Voice Agents, and Content Studio single-speaker preset-voice dubbing with cloning disabled), and `verify-v2.ts` (blind room isolation, 401 gate, QR invite, approvals, reload recovery, WebGL fallback, bilingual receipt).
+- **Real bugs caught & fixed during verification:** raised `GET /api/rooms/[id]` polling rate limit (`60 → 120/min`) for shared NATs; added a single retry and `.slice(0, 6)` cap for `account` interpretation (`POST /api/mediation/guide`); fixed `syncFromLiveRoom` so acknowledging independent review notes transitions the remote participant to final confirmation immediately (`last.reviewed !== r.reviewed`); fixed `compare` concurrent `RoomChanged` recovery, `MediatorPanel` scroll selector (`.closest("dialog")`), and `Guide` `send()`/`listen()` abort guard.
+- **Pending / operational notes:** `PAKKA_ROOM_SECRET` is not set as a separate Vercel env var — sealed envelopes derive their AES-256-GCM key via HMAC-SHA256 from `SARVAM_API_KEY`. Running `verify-prod-redis.ts` and `verify-v2.ts` back-to-back within the same minute from one IP can trigger a transient `429` on room mutation rate limiting (`40/min`).
 
 ## Application Screenshots
 
 | Home (Desktop) | Home (Mobile 390×844) |
 | --- | --- |
 | ![PAKKA? desktop home screen](docs/screenshots/home-desktop.png) | ![PAKKA? mobile home screen](docs/screenshots/home-mobile.png) |
+
+| Mediator Question | GST Calculation & Proposed Wording |
+| --- | --- |
+| ![Guided mediator question for GST disagreement](docs/screenshots/mediator-question.png) | ![GST ₹59,000 calculation and proposed wording](docs/screenshots/gst-proposal.png) |
+
+| Mutual Approval (Waiting on B) | Two-Device Sync (Participant B) |
+| --- | --- |
+| ![Mutual approval waiting for Participant B](docs/screenshots/mutual-approval.png) | ![Participant B seeing synced ₹59,000 proposal](docs/screenshots/two-device-sync.png) |
+
+| Online Room Invitation & QR Code | Private Account Review |
+| --- | --- |
+| ![Online room share screen with offline SVG QR code](docs/screenshots/blind-room-qr.png) | ![Private account interpretation before locking](docs/screenshots/private-account.png) |
+
+| Participant B Blind Entry | Multilingual Mediation (Tamil) |
+| --- | --- |
+| ![Participant B blind join screen with Participant A hidden](docs/screenshots/blind-room-join-b.png) | ![Tamil guided mediation screen with GST notation preserved](docs/screenshots/multilingual-mediation.png) |
 
 | Interactive Judge Demo (3 Editable Scenarios) | Comparison with Excerpts & Grounded GST Math |
 | --- | --- |
@@ -50,10 +71,6 @@ Lint, TypeScript, 23 offline tests, the offline evaluation and the production bu
 | Detailed Term Editor | Mobile Mediator (390×844) |
 | --- | --- |
 | ![One-at-a-time clarification screen with GST financial impact](docs/screenshots/clarify-gst.png) | ![Mobile comparison view at 390px width](docs/screenshots/comparison-mobile.png) |
-
-| Earlier room invitation with QR code | Private account entry |
-| --- | --- |
-| ![Blind room share screen with offline SVG QR code](docs/screenshots/blind-room-qr.png) | ![Participant B blind join screen with Participant A hidden](docs/screenshots/blind-room-join-b.png) |
 
 | Bilingual Confirmed Agreement Receipt (Version, ID, Timestamp & Disclaimer) |
 | --- |
@@ -226,7 +243,7 @@ npm run dev          # http://localhost:3000 (microphone needs localhost or HTTP
 ```sh
 npm run check        # TypeScript strict typecheck (tsc --noEmit)
 npm run lint         # ESLint across app/, lib/, scripts/, test/
-npm test             # 23 offline tests including room isolation and concurrent approvals
+npm test             # 25 offline tests including room isolation, concurrent approvals, and 11-language completeness
 npm run build        # Voice bundle + Next.js 16 production build
 npm run eval:offline # Offline deterministic evaluation on 60 cases
 ```
@@ -235,6 +252,8 @@ Live end-to-end checks (consume Sarvam credits, Chromium via `npx playwright ins
 - `npm run eval -- --split all --concurrency 2` — Full 60-case live eval & 105B ablation
 - `npm run browser -- http://localhost:3000` — Classic desktop/mobile flow, Hindi, Bulbul audio, confirm & edit-reset
 - `npx tsx --env-file-if-exists=.env.local scripts/guide-voice.ts http://localhost:3000` checks the synthetic microphone, GST calculation, populated editor and two approvals.
+- `npx tsx scripts/verify-prod-redis.ts https://pakka-psi.vercel.app` — 10-check live Redis CAS, lock order, concurrency, stale `409`, and matching receipt ID verification
+- `npx tsx scripts/verify-prod-i18n.ts https://pakka-psi.vercel.app` — 11-language API suite, 11×5 viewport overflow & resilience matrix, and 6 mixed-language Redis rooms
 - `npx tsx scripts/verify-v2.ts http://localhost:3000` — Demo picker, GST math, clarity check, two-context blind room isolation, 401 gate, SVG QR, WebGL fallback, reduced motion, bilingual receipt
 - `npm run media -- http://localhost:3000` / `npm run voice -- http://localhost:3000` — Mic, PDF OCR, Dictate, Voice Agents
 
@@ -255,6 +274,7 @@ Live end-to-end checks (consume Sarvam credits, Chromium via `npx playwright ins
 
 - **Not legal advice or a binding contract:** PAKKA? produces an informal shared agreement record with version, timestamp, and SHA-256 receipt fingerprint (`PAKKA-XXXXXXXXXX`). It is **not** a legally certified contract, notarized deed, stamp-duty instrument, or verified e-signature.
 - **LLM extraction variance:** In our 60-case evaluation, 2 single-sentence missing-clause cases (`MS01`, `ML05`) were occasionally omitted during extraction. Always review the original accounts and audit notes before confirming.
+- **100% UI localization across 11 languages:** All interface strings live in strongly typed dictionaries (`lib/ui.ts`, `lib/ui-extra.ts`, `lib/guide-ui.ts`, `lib/dialog-ui.ts`, `lib/dialog-ui-north.ts`, `lib/dialog-ui-south.ts`), with live dynamic mediator questions translated via Mayura while canonical terms, numbers, `%`, dates, and GST notation remain intact.
 - **Small per-language Indic evaluation slices:** The 60-case eval covers all 10 Indian languages plus code-mixed speech, but several languages have only 1–2 test cases each; native-speaker audits and larger noisy real-world audio benchmarks are future work.
 - **Stateless serverless room mode:** When neither `KV_REST_API_URL` nor `UPSTASH_REDIS_REST_URL` is configured in Vercel, two-device blind rooms fall back to encrypted `#seal=` handoff links rather than background polling. Very long sealed documents (>2.6 KB compressed) disable QR rendering and instruct users to use **Copy link**.
 - **Per-instance throttling:** In-memory rate limits slow casual abuse but do not enforce a global spending cap across serverless instances.

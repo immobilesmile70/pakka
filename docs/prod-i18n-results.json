@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-26",
+  "base": "https://pakka-psi.vercel.app",
+  "deployment": "dpl_EmnWkyLYKmLU9FgodrWGB6dF5NhP",
+  "commit": "d8554f1",
+  "roomStorage": {
+    "storage": "redis",
+    "supportsLiveSync": true,
+    "pakkaRoomSecretConfigured": false,
+    "encryptionKeySource": "HMAC-SHA256 derived from SARVAM_API_KEY",
+    "casMatrix": "10/10 pass (order A->B, order B->A, simultaneous submit retry, simultaneous compare, simultaneous conflicting edits [200,409], concurrent mutual approvals, edit-after-confirm reset, stale 409, reload recovery, matching receipt ID PAKKA-3CB4EFD6E9, delete->404)"
+  },
+  "languages": {
+    "en": { "account": "pass", "compare": "pass", "typedGuide": "pass", "translate": "n/a (source)", "speak": "pass (48960B)", "saaras": "pass", "dictate": "pass" },
+    "hi": { "account": "pass", "compare": "pass", "typedGuide": "pass", "translate": "pass", "speak": "pass (107712B)", "saaras": "pass", "dictate": "pass" },
+    "gu": { "account": "pass", "compare": "pass", "typedGuide": "pass", "translate": "pass", "speak": "pass (103680B)", "saaras": "pass", "dictate": "pass" },
+    "mr": { "account": "pass", "compare": "pass", "typedGuide": "pass", "translate": "pass", "speak": "pass (81792B)", "saaras": "pass", "dictate": "pass" },
+    "bn": { "account": "pass", "compare": "pass", "typedGuide": "pass", "translate": "pass", "speak": "pass (106560B)", "saaras": "pass", "dictate": "pass" },
+    "pa": { "account": "pass", "compare": "pass", "typedGuide": "pass", "translate": "pass", "speak": "pass (97344B)", "saaras": "pass", "dictate": "pass" },
+    "ta": { "account": "pass", "compare": "pass", "typedGuide": "pass", "translate": "pass", "speak": "pass (116352B)", "saaras": "pass", "dictate": "pass" },
+    "te": { "account": "pass", "compare": "pass", "typedGuide": "pass", "translate": "pass", "speak": "pass (108864B)", "saaras": "pass", "dictate": "pass" },
+    "kn": { "account": "pass", "compare": "pass", "typedGuide": "pass", "translate": "pass", "speak": "pass (107712B)", "saaras": "pass", "dictate": "pass" },
+    "ml": { "account": "pass", "compare": "pass", "typedGuide": "pass", "translate": "pass", "speak": "pass (110016B)", "saaras": "pass", "dictate": "pass" },
+    "or": { "account": "pass", "compare": "pass", "typedGuide": "pass", "translate": "pass", "speak": "pass (107712B)", "saaras": "pass", "dictate": "pass" }
+  },
+  "mixedRooms": [
+    { "pair": "en+hi", "status": "pass", "receiptId": "PAKKA-0E3F27DF90", "deployment": "dpl_GMo3hr3ekARayrbVfJmp7K3jeXSG" },
+    { "pair": "ta+te", "status": "pass", "receiptId": "PAKKA-AC21883647", "deployment": "dpl_GMo3hr3ekARayrbVfJmp7K3jeXSG" },
+    { "pair": "gu+mr", "status": "pass", "receiptId": "PAKKA-158041A3E0", "deployment": "dpl_GMo3hr3ekARayrbVfJmp7K3jeXSG" },
+    { "pair": "bn+or", "status": "pass", "receiptId": "PAKKA-C9395847C2", "deployment": "dpl_EmnWkyLYKmLU9FgodrWGB6dF5NhP" },
+    { "pair": "ml+kn", "status": "pass", "receiptId": "PAKKA-0684F583BB", "deployment": "dpl_GMo3hr3ekARayrbVfJmp7K3jeXSG" },
+    { "pair": "pa+en", "status": "pass", "receiptId": "PAKKA-71D7F0BFF6", "deployment": "dpl_GMo3hr3ekARayrbVfJmp7K3jeXSG" }
+  ],
+  "uiMatrix": {
+    "languages": 11,
+    "viewports": ["1440x900", "1366x768", "390x844", "360x800", "320x640"],
+    "combinationsChecked": 55,
+    "horizontalOverflowFailures": 0
+  },
+  "resilience": {
+    "keyboardNav": "pass",
+    "apiErrorRecovery": "pass",
+    "webglFallback": "pass",
+    "reducedMotion": "pass"
+  },
+  "productionSuites": {
+    "browserCowork": "pass (200 compare, translate, speak, cowork; deployment dpl_GM36vPJG4TsPHgefPcXXkErPWSQz)",
+    "guideVoice": "pass (spoken GST correction -> ₹59,000, editor, turn-taking)",
+    "voiceAgent": "pass (identified both disputed prices, verbatim ₹5,500 draft, mutual apply)",
+    "mediaDubVoice": "pass (Saaras, Doc AI PDF, Dictate, Voice Agents, Content Studio dubbing; cloning disabled)",
+    "verifyV2": "pass (25 offline tests locally; prod blind isolation, 401 gate, QR, approvals, reload recovery, bilingual receipt, WebGL fallback)"
+  }
+}

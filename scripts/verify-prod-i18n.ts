@@ -167,7 +167,7 @@ async function main() {
 
   try {
     // 1. Live Production API checks for ALL 11 languages
-    if (!onlyPairs && !skipApi) {
+    if (!onlyPairs && !skipApi && !pairFilter) {
       for (const lang of languageIds) {
         const s = SAMPLES[lang];
         const entry: Record<string, unknown> = {};
@@ -251,7 +251,7 @@ async function main() {
     }
 
     // 2. UI localization + overflow matrix across ALL 11 languages & 5 viewports
-    if (!onlyPairs) {
+    if (!onlyPairs && !pairFilter) {
       const viewports = [
         { width: 1440, height: 900 },
         { width: 1366, height: 768 },
@@ -393,10 +393,6 @@ async function main() {
           if (await pA.locator(".stage--clarify .check-row").isVisible()) {
             const box = pA.locator(".check-row input");
             if (!(await box.isChecked())) await box.click();
-            await expect(box).toBeChecked({ timeout: 10000 });
-            await pA
-              .getByRole("button", { name: UI[langA].reviewAgreement, exact: true })
-              .click();
             await expect(pA.locator(".stage--agreement")).toBeVisible({
               timeout: 15000,
             });
