@@ -4,7 +4,10 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, Sparkles, X } from "lucide-react";
 
-const STORAGE_KEY = "pakka:tour-seen:v1";
+const STORAGE_KEYS = {
+  home: "pakka:tour-seen:v1",
+  example: "pakka:tour-example-seen:v1",
+} as const;
 
 type TourStep = {
   selector: string;
@@ -12,62 +15,93 @@ type TourStep = {
   body: string;
 };
 
-const STEPS: TourStep[] = [
-  {
-    selector: ".home-actions .mode-choice:first-child",
-    title: "In person",
-    body: "Two people sharing one device? Start here and pass it back and forth to compare and agree.",
-  },
-  {
-    selector: ".home-actions .mode-choice:nth-child(2)",
-    title: "Online room",
-    body: "On separate devices? Create a blind room with a QR code—neither side sees the other until both lock.",
-  },
-  {
-    selector: ".topbar .dd-root",
-    title: "11 languages",
-    body: "Switch anytime between English and 10 Indian languages for voice, translation, and mediation.",
-  },
-  {
-    selector: ".try-link",
-    title: "Quick judge demo",
-    body: "In a hurry? Tap here to jump straight into a real example agreement and try the mediator.",
-  },
-];
+const TOUR_STEPS: Record<"home" | "example", TourStep[]> = {
+  home: [
+    {
+      selector: ".home-actions .mode-choice:first-child",
+      title: "In person",
+      body: "Two people sharing one device? Start here and pass it back and forth to compare and agree.",
+    },
+    {
+      selector: ".home-actions .mode-choice:nth-child(2)",
+      title: "Online room",
+      body: "On separate devices? Create a blind room with a QR code—neither side sees the other until both lock.",
+    },
+    {
+      selector: ".topbar .dd-root",
+      title: "11 languages",
+      body: "Switch anytime between English and 10 Indian languages for voice, translation, and mediation.",
+    },
+    {
+      selector: ".try-link",
+      title: "Quick judge demo",
+      body: "In a hurry? Tap here to jump straight into a real example agreement and try the mediator.",
+    },
+  ],
+  example: [
+    {
+      selector: ".alternatives",
+      title: "Two sides, one issue",
+      body: "You’re viewing this as Participant A. Tap either side to propose it, or suggest a compromise below.",
+    },
+    {
+      selector: ".guide .reply",
+      title: "Speak or type",
+      body: "Use voice or text to propose wording. You’ll always confirm before it’s sent to Participant B.",
+    },
+    {
+      selector: ".guide-tools",
+      title: "Tools & live mediator",
+      body: "Listen aloud, check original statements, browse all terms, or start a live voice call with the mediator.",
+    },
+    {
+      selector: ".presence",
+      title: "Automated Participant B",
+      body: "Just like a real online room, Participant B responds automatically—either accepting or sending a counteroffer.",
+    },
+  ],
+};
 
 type Rect = { x: number; y: number; w: number; h: number };
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
-export function FirstTimeTour({ active }: { active: boolean }) {
+export function FirstTimeTour({
+  active,
+  variant = "home",
+}: {
+  active: boolean;
+  variant?: "home" | "example";
+}) {
   const maskId = useId();
   const [mode, setMode] = useState<"hidden" | "invite" | "tour">("hidden");
   const [step, setStep] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
   const [vp, setVp] = useState({ w: 1280, h: 800 });
+  const steps = TOUR_STEPS[variant];
+  const storageKey = STORAGE_KEYS[variant];
 
   useEffect(() => {
-    if (!active) {
-      setMode("hidden");
-      return;
-    }
+    setMode("hidden");
+    setStep(0);
+    if (!active) return;
     try {
-      if (!window.localStorage.getItem(STORAGE_KEY)) {
+      if (!window.localStorage.getItem(storageKey)) {
         const timer = window.setTimeout(() => setMode("invite"), 450);
         return () => clearTimeout(timer);
       }
     } catch {
       // localStorage unavailable
     }
-  }, [active]);
+  }, [active, storageKey]);
 
   const markSeen = useCallback(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, "1");
+      window.localStorage.setItem(storageKey, "1");
     } catch {
       // ignore
     }
-  }, []);
+  }, [storageKey]);
 
   const dismiss = useCallback(() => {
     markSeen();
@@ -80,17 +114,17 @@ export function FirstTimeTour({ active }: { active: boolean }) {
   }, []);
 
   const next = useCallback(() => {
-    if (step >= STEPS.length - 1) {
+    if (step >= steps.length - 1) {
       dismiss();
     } else {
       setStep((s) => s + 1);
     }
-  }, [step, dismiss]);
+  }, [step, steps.length, dismiss]);
 
   const measure = useCallback(() => {
     if (mode !== "tour") return;
-    const current = STEPS[step];
-    const el = document.querySelector(current.selector);
+    const current = steps[step];
+    const el = current ? document.querySelector(current.selector) : null;
     setVp({ w: window.innerWidth, h: window.innerHeight });
     if (!el) {
       setRect(null);
@@ -105,7 +139,7 @@ export function FirstTimeTour({ active }: { active: boolean }) {
       w: Math.min(window.innerWidth - 8, r.width + pad * 2),
       h: Math.min(window.innerHeight - 8, r.height + pad * 2),
     });
-  }, [mode, step]);
+  }, [mode, step, steps]);
 
   useEffect(() => {
     if (mode !== "tour") return;
@@ -233,7 +267,7 @@ export function FirstTimeTour({ active }: { active: boolean }) {
             className="tour-overlay no-print"
             role="dialog"
             aria-modal="true"
-            aria-label={STEPS[step].title}
+            aria-label={steps[step].title}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -342,12 +376,12 @@ export function FirstTimeTour({ active }: { active: boolean }) {
               transition={{ duration: 0.24, ease }}
             >
               <span className="tour-step-count">
-                {step + 1} / {STEPS.length}
+                {step + 1} / {steps.length}
               </span>
-              <h3>{STEPS[step].title}</h3>
-              <p>{STEPS[step].body}</p>
+              <h3>{steps[step].title}</h3>
+              <p>{steps[step].body}</p>
               <span className="tour-tap-hint">
-                {step >= STEPS.length - 1
+                {step >= steps.length - 1
                   ? "Tap anywhere to finish"
                   : "Tap anywhere to continue"}
               </span>

@@ -198,6 +198,9 @@ export default function Workspace({ configured }: { configured: boolean }) {
   const [autoNext, setAutoNext] = useState<null | "capture-b" | "ready">(null);
   const [isSnapshot, setIsSnapshot] = useState(false);
   const [snapshotDate, setSnapshotDate] = useState<string | undefined>();
+  const [demoOnline, setDemoOnline] = useState(false);
+  const demoBotTimer = useRef<number | undefined>(undefined);
+  const demoCountered = useRef<Set<number>>(new Set());
 
   // Blind two-party room state
   const [roomModeInfo, setRoomModeInfo] = useState<RoomMode | null>(null);
@@ -629,7 +632,9 @@ export default function Workspace({ configured }: { configured: boolean }) {
       },
     }));
 
-  const live = mode === "blind-room-live";
+  const live = mode === "blind-room-live" && !demoOnline;
+  const isOnlineRoom = live || demoOnline;
+  const effectiveRole: Side = live && roomRole ? roomRole : demoOnline ? "a" : speaker;
   async function onDecision(
     command: Decision,
     by: Side,
@@ -725,6 +730,12 @@ export default function Workspace({ configured }: { configured: boolean }) {
         setAcceptingProposal(false);
       }
     }
+    if (demoOnline && command.action === "withdraw") {
+      if (demoBotTimer.current !== undefined) {
+        clearTimeout(demoBotTimer.current);
+        demoBotTimer.current = undefined;
+      }
+    }
     const result = decide(rows, proposal, by, command);
     if (!result.ok) {
       setError(result.error);
@@ -760,8 +771,18 @@ export default function Workspace({ configured }: { configured: boolean }) {
         reviewed,
         index,
       );
+    } else if (result.action === "withdrawn") {
+      const otherLabel = by === "a" ? t.participantB : t.participantA;
+      setNotice(demoOnline ? h.youWithdrewNotice : h.withdrewNotice(otherLabel));
+      setLocalDraft(null);
+      setCounteringProposalId(null);
+    } else if (result.action === "declined") {
+      const otherLabel = by === "a" ? t.participantB : t.participantA;
+      setNotice(h.declinedNotice(otherLabel));
+      setLocalDraft(null);
+      setCounteringProposalId(null);
     } else if (result.proposal) {
-      setSpeaker(result.proposal.by);
+      setSpeaker(demoOnline ? "a" : result.proposal.by);
       setFocus(result.proposal.index);
       setStage("clarify");
     } else {
@@ -778,13 +799,13 @@ export default function Workspace({ configured }: { configured: boolean }) {
     rows.some((r) => r.status !== "aligned") || (result?.flags.length ?? 0) > 0;
 
   const isOnlineHandoffFocused =
-    live &&
+    isOnlineRoom &&
     stage === "clarify" &&
-    !!roomRole &&
     (!!resolvedBeat ||
       (!!proposal &&
-        (proposal.approvals[roomRole] ||
-          (proposal.by !== roomRole && counteringProposalId !== proposal.id))));
+        (proposal.approvals[effectiveRole] ||
+          (proposal.by !== effectiveRole &&
+            counteringProposalId !== proposal.id))));
 
   const fieldState: FieldState = useMemo(() => {
     if (isRecording) return "listening";
@@ -810,10 +831,10 @@ export default function Workspace({ configured }: { configured: boolean }) {
         return hasConflictOrUnclear ? "conflict" : "ready";
       case "clarify":
         if (live && reconnecting) return "reconnecting";
-        if (live && roomRole && proposal) {
-          if (proposal.approvals[roomRole]) return "awaiting";
+        if (isOnlineRoom && proposal) {
+          if (proposal.approvals[effectiveRole]) return "awaiting";
           if (
-            proposal.by !== roomRole &&
+            proposal.by !== effectiveRole &&
             counteringProposalId !== proposal.id
           ) {
             return "incoming";
@@ -828,7 +849,9 @@ export default function Workspace({ configured }: { configured: boolean }) {
   }, [
     bothConfirmed,
     counteringProposalId,
+    effectiveRole,
     hasConflictOrUnclear,
+    isOnlineRoom,
     isRecording,
     live,
     openCount,
@@ -870,8 +893,73 @@ export default function Workspace({ configured }: { configured: boolean }) {
     }
   }
 
+  // Automated Participant B for "Try an example" simulated online room.
+  useEffect(() => {
+    if (demoBotTimer.current !== undefined) {
+      clearTimeout(demoBotTimer.current);
+      demoBotTimer.current = undefined;
+    }
+    if (!demoOnline) return;
+    if (
+      stage === "clarify" &&
+      proposal &&
+      proposal.by === "a" &&
+      proposal.approvals.a &&
+      !proposal.approvals.b
+    ) {
+      const targetProp = proposal;
+      const row = rows[targetProp.index];
+      demoBotTimer.current = window.setTimeout(() => {
+        demoBotTimer.current = undefined;
+        const canCounter =
+          row &&
+          !demoCountered.current.has(targetProp.index) &&
+          row.b.trim().length > 0 &&
+          row.b.trim() !== targetProp.value.trim();
+        const shouldCounter = canCounter && Math.random() < 0.5;
+        if (shouldCounter) {
+          demoCountered.current.add(targetProp.index);
+          void onDecision(
+            {
+              action: "send_proposal",
+              index: targetProp.index,
+              value: row.b.trim(),
+              expectedProposalId: targetProp.id,
+            },
+            "b",
+          );
+        } else {
+          void onDecision(
+            { action: "approve", proposalId: targetProp.id },
+            "b",
+          );
+        }
+      }, 2200);
+      return;
+    }
+    if (stage === "confirm" && checked.a && !checked.b) {
+      demoBotTimer.current = window.setTimeout(() => {
+        demoBotTimer.current = undefined;
+        setChecked((old) => ({ ...old, b: true }));
+        setConfirmTimes((old) => ({ ...old, b: new Date().toISOString() }));
+      }, 1100);
+    }
+    return () => {
+      if (demoBotTimer.current !== undefined) {
+        clearTimeout(demoBotTimer.current);
+        demoBotTimer.current = undefined;
+      }
+    };
+  }, [demoOnline, stage, proposal, rows, checked.a, checked.b]);
+
   function startFresh() {
     session.current++;
+    if (demoBotTimer.current !== undefined) {
+      clearTimeout(demoBotTimer.current);
+      demoBotTimer.current = undefined;
+    }
+    demoCountered.current.clear();
+    setDemoOnline(false);
     if (resolvedTimer.current !== undefined) {
       clearTimeout(resolvedTimer.current);
       resolvedTimer.current = undefined;
@@ -917,6 +1005,12 @@ export default function Workspace({ configured }: { configured: boolean }) {
 
   function restartAll() {
     session.current++;
+    if (demoBotTimer.current !== undefined) {
+      clearTimeout(demoBotTimer.current);
+      demoBotTimer.current = undefined;
+    }
+    demoCountered.current.clear();
+    setDemoOnline(false);
     if (resolvedTimer.current !== undefined) {
       clearTimeout(resolvedTimer.current);
       resolvedTimer.current = undefined;
@@ -1017,6 +1111,11 @@ export default function Workspace({ configured }: { configured: boolean }) {
 
   function applyDemoSnapshot(scenario: DemoScenario) {
     if (!scenario.snapshot) return;
+    if (demoBotTimer.current !== undefined) {
+      clearTimeout(demoBotTimer.current);
+      demoBotTimer.current = undefined;
+    }
+    demoCountered.current.clear();
     setLastReply(undefined);
     session.current++;
     clearRoomUrl();
@@ -1025,8 +1124,14 @@ export default function Workspace({ configured }: { configured: boolean }) {
     setSpeaker("a");
     setNotice("");
     setError("");
+    setLocalDraft(null);
+    setCounteringProposalId(null);
+    setProposal(null);
+    setResolvedBeat(null);
+    setReconnecting(false);
     setActiveSheet(null);
     setMode("single-device-demo");
+    setDemoOnline(true);
     setIsSnapshot(true);
     setSnapshotDate(scenario.snapshotCapturedAt);
     setPeople({ a: { ...scenario.a }, b: { ...scenario.b } });
@@ -1407,11 +1512,11 @@ export default function Workspace({ configured }: { configured: boolean }) {
     setActiveSheet("reset");
   }
 
-  const activeMediatorRole: Side = live && roomRole ? roomRole : speaker;
+  const activeMediatorRole: Side = effectiveRole;
   const mediatorContext = useMemo(
     () =>
       buildMediatorContext({
-        mode: live ? "online_room" : "in_person",
+        mode: isOnlineRoom ? "online_room" : "in_person",
         role: activeMediatorRole,
         rows,
         issueIndex: focus,
@@ -1420,7 +1525,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
         localDraft,
         state: mediationState,
       }),
-    [live, activeMediatorRole, rows, focus, version, proposal, localDraft, mediationState],
+    [isOnlineRoom, activeMediatorRole, rows, focus, version, proposal, localDraft, mediationState],
   );
 
   const showMediator =
@@ -2106,7 +2211,9 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     room={
                       live && roomRole
                         ? { id: roomId, role: roomRole, token: roomToken }
-                        : undefined
+                        : demoOnline
+                          ? { id: "DEMO", role: "a", token: "" }
+                          : undefined
                     }
                     speaker={speaker}
                     setSpeaker={(s) => {
@@ -2193,7 +2300,13 @@ export default function Workspace({ configured }: { configured: boolean }) {
                   version={version}
                   mode={mode}
                   roomId={roomId || undefined}
-                  myRole={mode === "blind-room-live" ? roomRole : undefined}
+                  myRole={
+                    mode === "blind-room-live"
+                      ? roomRole
+                      : demoOnline
+                        ? "a"
+                        : undefined
+                  }
                   history={history}
                   sources={people}
                   t={t}
@@ -2242,7 +2355,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
             siteLanguage={homeLanguage}
             t={t}
             compact={dock === "compact"}
-            mode={live ? "online_room" : "in_person"}
+            mode={isOnlineRoom ? "online_room" : "in_person"}
             context={mediatorContext}
             onDock={setDock}
             onActive={setInCall}
@@ -2254,7 +2367,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
               setDock("compact");
               void onDecision(
                 { action: "update", index, value },
-                live && roomRole ? roomRole : speaker,
+                effectiveRole,
               );
             }}
             onDraft={(index, value, source) => {
@@ -2270,7 +2383,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
               setDock("compact");
             }}
             onSendProposal={
-              live && roomRole
+              isOnlineRoom
                 ? async (index, value, source) => {
                     const out = await onDecision(
                       {
@@ -2279,7 +2392,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
                         value,
                         expectedProposalId: counteringProposalId ?? null,
                       },
-                      roomRole,
+                      effectiveRole,
                       source,
                     );
                     if (out.ok) {
@@ -2291,16 +2404,16 @@ export default function Workspace({ configured }: { configured: boolean }) {
                 : undefined
             }
             onAcceptProposal={
-              live && roomRole && proposal
+              isOnlineRoom && proposal
                 ? async () =>
                     onDecision(
                       { action: "approve", proposalId: proposal.id },
-                      roomRole,
+                      effectiveRole,
                     )
                 : undefined
             }
             onCounteroffer={
-              live && proposal
+              isOnlineRoom && proposal
                 ? () => {
                     setCounteringProposalId(proposal.id);
                     setDock("closed");
@@ -2370,7 +2483,13 @@ export default function Workspace({ configured }: { configured: boolean }) {
         )}
       </div>
 
-      <FirstTimeTour active={stage === "home" && !activeSheet} />
+      <FirstTimeTour
+        active={
+          !activeSheet &&
+          (stage === "home" || (demoOnline && stage === "clarify" && !proposal && !resolvedBeat))
+        }
+        variant={stage === "home" ? "home" : "example"}
+      />
 
       {/* Interactive Judge Demo Picker */}
       <Sheet

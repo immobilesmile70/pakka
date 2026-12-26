@@ -552,7 +552,7 @@ export function Guide(p: Props) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(room ? { Authorization: "Bearer " + room.token } : {}),
+          ...(room?.token ? { Authorization: "Bearer " + room.token } : {}),
         },
         body: JSON.stringify({
           stage: "resolve",
@@ -572,7 +572,7 @@ export function Guide(p: Props) {
               }
             : {}),
           ...(proposal ? { proposalId: proposal.id } : {}),
-          ...(room
+          ...(room?.token
             ? { room: room.id }
             : {
                 terms: rows.map(({ topic, a, b, value }) => ({
