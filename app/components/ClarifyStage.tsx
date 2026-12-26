@@ -1,19 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Calculator,
   Check,
+  Languages,
+  LoaderCircle,
   Phone,
+  ShieldCheck,
 } from "lucide-react";
 import type { Comparison } from "../../lib/compare";
 import type { Language } from "../../lib/languages";
 import type { Row } from "../../lib/summary";
 import type { UIStrings } from "../../lib/ui";
-import { LanguagePicker } from "../controls";
+import type { ExtraUI } from "../../lib/ui-extra";
+import { LanguagePicker, post } from "../controls";
 import { DictateControl } from "./VoiceCapture";
 
 const ease = [0.22, 1, 0.36, 1] as const;
@@ -25,8 +30,10 @@ export function ClarifyStage({
   flags,
   reviewed,
   dictateLanguage,
+  siteLanguage,
   configured,
   t,
+  tx,
   onDictateLanguageChange,
   onEditRow,
   onAcknowledgeFlags,
@@ -44,8 +51,10 @@ export function ClarifyStage({
   flags: Comparison["flags"];
   reviewed: boolean;
   dictateLanguage: Language;
+  siteLanguage: Language;
   configured: boolean;
   t: UIStrings;
+  tx: ExtraUI;
   onDictateLanguageChange: (lang: Language) => void;
   onEditRow: (index: number, value: string) => void;
   onAcknowledgeFlags: (checked: boolean) => void;
@@ -62,12 +71,84 @@ export function ClarifyStage({
   const rowIndex = !showFlagStep ? queue[cursor] : -1;
   const term = rowIndex >= 0 ? rows[rowIndex] : undefined;
   const [touched, setTouched] = useState(false);
+  const [translatedQ, setTranslatedQ] = useState("");
+  const [translatingQ, setTranslatingQ] = useState(false);
+  const [recheckMsg, setRecheckMsg] = useState<{
+    warning?: string;
+    ok: boolean;
+    source: string;
+  } | null>(null);
+  const [rechecking, setRechecking] = useState(false);
+
+  useEffect(() => {
+    setTranslatedQ("");
+    setRecheckMsg(null);
+    setTouched(false);
+  }, [rowIndex]);
 
   const canAdvance = showFlagStep
     ? reviewed
     : !!term && term.value.trim().length > 0;
 
   const isLast = cursor >= totalSteps - 1;
+
+  async function translateQuestion() {
+    if (!term) return;
+    const targetLang = siteLanguage !== "en" ? siteLanguage : dictateLanguage;
+    if (targetLang === "en") return;
+    setTranslatingQ(true);
+    try {
+      const payload = `${term.question}\n${term.explanation}`;
+      const res = await (
+        await post("translate", { text: payload, language: targetLang })
+      ).json();
+      setTranslatedQ(res.text);
+    } catch {
+      setTranslatedQ("");
+    } finally {
+      setTranslatingQ(false);
+    }
+  }
+
+  async function runRecheck() {
+    if (!term || !term.value.trim()) return;
+    setRechecking(true);
+    setRecheckMsg(null);
+    try {
+      const res = await (
+        await post("recheck", {
+          topic: term.topic,
+          a: term.a,
+          b: term.b,
+          value: term.value,
+          siblings: rows
+            .filter((_, i) => i !== rowIndex && rows[i].value.trim())
+            .map((r) => ({ topic: r.topic, value: r.value })),
+        })
+      ).json();
+      setRecheckMsg(res);
+    } catch {
+      setRecheckMsg(null);
+    } finally {
+      setRechecking(false);
+    }
+  }
+
+  const badgeLabel = (item: Row) => {
+    if (item.value.trim()) return t.resolved;
+    switch (item.status) {
+      case "conflicting":
+        return t.diffAccounts;
+      case "missing":
+        return tx.missing;
+      case "ambiguous":
+        return tx.ambiguous;
+      case "needs_confirmation":
+        return tx.needsConfirmation;
+      default:
+        return t.needsDetail;
+    }
+  };
 
   return (
     <div className="stage stage--clarify">
@@ -77,7 +158,11 @@ export function ClarifyStage({
             <span
               key={i}
               className={
-                (i < queue.length ? rows[queue[i]]?.value.trim() : reviewed) ? "seg done" : i === cursor ? "seg active" : "seg"
+                (i < queue.length ? rows[queue[i]]?.value.trim() : reviewed)
+                  ? "seg done"
+                  : i === cursor
+                    ? "seg active"
+                    : "seg"
               }
             />
           ))}
@@ -110,7 +195,7 @@ export function ClarifyStage({
               {flags.map((f, i) => (
                 <li key={i}>
                   <strong>
-                    {f.kind} · {f.topic}
+                    {f.kind} · {f.severity} · {f.topic}
                   </strong>
                   <span>{f.detail}</span>
                 </li>
@@ -135,13 +220,53 @@ export function ClarifyStage({
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.26, ease }}
           >
-            <span className={`clarify-badge clarify-badge--${term.value.trim() ? "aligned" : term.status}`}>
-              {term.value.trim() ? <><Check size={15} />{t.resolved}</> : term.status === "conflicting" ? t.diffAccounts : t.needsDetail}
-              {" · "}
-              {term.topic}
-            </span>
+            <div className="clarify-top-meta">
+              <span
+                className={`clarify-badge clarify-badge--${term.value.trim() ? "aligned" : term.status === "missing" || term.status === "ambiguous" ? "unclear" : term.status}`}
+              >
+                {term.value.trim() && <Check size={14} />}
+                {badgeLabel(term)} · {term.topic}
+              </span>
+              {(siteLanguage !== "en" || dictateLanguage !== "en") && (
+                <button
+                  type="button"
+                  className="text-action"
+                  disabled={translatingQ}
+                  onClick={translateQuestion}
+                >
+                  {translatingQ ? (
+                    <LoaderCircle className="spin" size={13} />
+                  ) : (
+                    <Languages size={13} />
+                  )}
+                  {tx.translateQuestion}
+                </button>
+              )}
+            </div>
 
             <h1 className="clarify-question">{term.question}</h1>
+            {term.explanation && (
+              <p className="clarify-explanation">{term.explanation}</p>
+            )}
+            {translatedQ && (
+              <p
+                className="clarify-translation"
+                lang={siteLanguage !== "en" ? siteLanguage : dictateLanguage}
+              >
+                {translatedQ}
+              </p>
+            )}
+
+            {term.financialImpact && (
+              <div className="clarify-impact">
+                <Calculator size={15} strokeWidth={2} />
+                <div>
+                  <strong>{tx.financialImpact}</strong>
+                  <span>{term.financialImpact.summary}</span>
+                  <code>{term.financialImpact.formula}</code>
+                </div>
+              </div>
+            )}
 
             {(term.a || term.b) && (
               <div className="clarify-sides">
@@ -152,6 +277,7 @@ export function ClarifyStage({
                   onClick={() => {
                     onEditRow(rowIndex, term.a);
                     setTouched(false);
+                    setRecheckMsg(null);
                   }}
                 >
                   <span className="side-choice-label">
@@ -163,7 +289,14 @@ export function ClarifyStage({
                   <span className="side-choice-text">
                     {term.a || t.notStated}
                   </span>
-                  {term.a && <span className="side-choice-hint">{t.useThis}</span>}
+                  {term.sourceExcerptA && term.sourceExcerptA !== term.a && (
+                    <span className="side-choice-excerpt">
+                      “{term.sourceExcerptA}”
+                    </span>
+                  )}
+                  {term.a && (
+                    <span className="side-choice-hint">{t.useThis}</span>
+                  )}
                 </button>
 
                 <button
@@ -173,6 +306,7 @@ export function ClarifyStage({
                   onClick={() => {
                     onEditRow(rowIndex, term.b);
                     setTouched(false);
+                    setRecheckMsg(null);
                   }}
                 >
                   <span className="side-choice-label">
@@ -184,7 +318,14 @@ export function ClarifyStage({
                   <span className="side-choice-text">
                     {term.b || t.notStated}
                   </span>
-                  {term.b && <span className="side-choice-hint">{t.useThis}</span>}
+                  {term.sourceExcerptB && term.sourceExcerptB !== term.b && (
+                    <span className="side-choice-excerpt">
+                      “{term.sourceExcerptB}”
+                    </span>
+                  )}
+                  {term.b && (
+                    <span className="side-choice-hint">{t.useThis}</span>
+                  )}
                 </button>
               </div>
             )}
@@ -194,14 +335,16 @@ export function ClarifyStage({
                 <label htmlFor={`agreed-${rowIndex}`} className="field-label">
                   {t.agreedWording}
                 </label>
-                {!inCall && <div className="clarify-tools">
-                  <LanguagePicker
-                    label="Dictation language"
-                    language={dictateLanguage}
-                    change={onDictateLanguageChange}
-                    compact
-                  />
-                </div>}
+                {!inCall && (
+                  <div className="clarify-tools">
+                    <LanguagePicker
+                      label="Dictation language"
+                      language={dictateLanguage}
+                      change={onDictateLanguageChange}
+                      compact
+                    />
+                  </div>
+                )}
               </div>
               <input
                 id={`agreed-${rowIndex}`}
@@ -213,30 +356,65 @@ export function ClarifyStage({
                 onChange={(e) => {
                   onEditRow(rowIndex, e.target.value);
                   setTouched(false);
+                  setRecheckMsg(null);
                 }}
               />
 
               <div className="clarify-voice-row">
-                {!inCall && <DictateControl
-                  language={dictateLanguage}
-                  t={t}
-                  onApply={(value) => {
-                    onEditRow(rowIndex, value);
-                    setTouched(false);
-                  }}
-                  onRecordingChange={onRecordingChange}
-                  amplitudeRef={amplitudeRef}
-                />}
+                {!inCall && (
+                  <DictateControl
+                    language={dictateLanguage}
+                    t={t}
+                    onApply={(value) => {
+                      onEditRow(rowIndex, value);
+                      setTouched(false);
+                      setRecheckMsg(null);
+                    }}
+                    onRecordingChange={onRecordingChange}
+                    amplitudeRef={amplitudeRef}
+                  />
+                )}
 
-                {onOpenMediator && rows.some(row => !row.value.trim()) && <button
-                  type="button"
-                  className="text-action mediator-trigger"
-                  onClick={onOpenMediator}
-                >
-                  <Phone size={14} strokeWidth={1.9} />
-                  {configured ? t.talkMediator : t.aiMediator}
-                </button>}
+                {term.value.trim() && (
+                  <button
+                    type="button"
+                    className="text-action"
+                    disabled={rechecking}
+                    onClick={runRecheck}
+                  >
+                    {rechecking ? (
+                      <LoaderCircle className="spin" size={14} />
+                    ) : (
+                      <ShieldCheck size={14} strokeWidth={1.9} />
+                    )}
+                    {tx.recheckBtn}
+                  </button>
+                )}
+
+                {onOpenMediator && rows.some((row) => !row.value.trim()) && (
+                  <button
+                    type="button"
+                    className="text-action mediator-trigger"
+                    onClick={onOpenMediator}
+                  >
+                    <Phone size={14} strokeWidth={1.9} />
+                    {configured ? t.talkMediator : t.aiMediator}
+                  </button>
+                )}
               </div>
+
+              {recheckMsg?.warning && (
+                <p className="clarify-advisory" role="status">
+                  <AlertTriangle size={14} />
+                  <span>{recheckMsg.warning}</span>
+                </p>
+              )}
+              {recheckMsg && !recheckMsg.warning && recheckMsg.ok && (
+                <p className="clarify-ok" role="status">
+                  <Check size={14} />
+                  <span>Looks clear and specific.</span>
+                </p>
+              )}
 
               {touched && !term.value.trim() && (
                 <p className="inline-error" role="alert">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 
 export function Sheet({
@@ -19,6 +19,7 @@ export function Sheet({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const headingId = useId();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -34,7 +35,7 @@ export function Sheet({
     <dialog
       ref={ref}
       className={wide ? "sheet sheet--wide" : "sheet"}
-      aria-labelledby={open ? "sheet-heading" : undefined}
+      aria-labelledby={open ? headingId : undefined}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -47,7 +48,7 @@ export function Sheet({
         <div className="sheet-inner">
           <div className="sheet-head">
             <div>
-              <h2 id="sheet-heading">{title}</h2>
+              <h2 id={headingId}>{title}</h2>
               {subtitle && <p className="sheet-sub">{subtitle}</p>}
             </div>
             <button

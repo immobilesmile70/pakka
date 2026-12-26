@@ -28,7 +28,7 @@ export async function startDub(data: FormData) {
   const file = data.get("file");
   if (
     !(file instanceof File) ||
-    file.size < 1 ||
+    file.size < 12 ||
     file.size > 4000000 ||
     ![
       "audio/mpeg",
@@ -39,6 +39,16 @@ export async function startDub(data: FormData) {
     ].includes(file.type)
   )
     throw new Problem("Use a WAV, MP3 or M4A file up to 4 MB.");
+  const head = Buffer.from(await file.slice(0, 12).arrayBuffer());
+  const isWav =
+    head.subarray(0, 4).toString("ascii") === "RIFF" &&
+    head.subarray(8, 12).toString("ascii") === "WAVE";
+  const isMp3 =
+    head.subarray(0, 3).toString("ascii") === "ID3" ||
+    (head[0] === 0xff && (head[1] & 0xe0) === 0xe0);
+  const isM4a = head.subarray(4, 8).toString("ascii") === "ftyp";
+  if (!isWav && !isMp3 && !isM4a)
+    throw new Problem("File contents do not match a valid WAV, MP3, or M4A recording.");
   const options = dubOptions(
     data.get("source") as Language,
     data.get("target") as Language,

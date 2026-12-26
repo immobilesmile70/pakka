@@ -125,7 +125,6 @@ function useRecorderCore({
       stopMeter();
       releaseStream();
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function send(file: File) {
@@ -338,7 +337,7 @@ export function VoiceCapture({
           hidden
           ref={fileRef}
           type="file"
-          accept="audio/*"
+          accept="audio/webm,audio/mp4,audio/wav,audio/x-wav,audio/ogg,audio/mpeg,audio/aac,audio/flac,audio/x-m4a,.mp3,.wav,.m4a,.ogg,.webm,.flac,.aac"
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) setPendingFile(file);
@@ -364,6 +363,9 @@ export function VoiceCapture({
           {t.document}
         </button>
       </div>
+      <p className="capture-disclosure">
+        Audio is sent to Sarvam only when you tap record or confirm a file upload.
+      </p>
 
       {error && (
         <div className="inline-error" role="alert">

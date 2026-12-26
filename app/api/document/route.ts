@@ -1,6 +1,7 @@
 import { endpoint, Problem } from "../../../lib/api";
 import { languageIds, type Language } from "../../../lib/languages";
 import { startDocument } from "../../../lib/documents";
+export const maxDuration = 60;
 export const POST = endpoint(async (req) => {
   const form = await req.formData();
   const file = form.get("file");

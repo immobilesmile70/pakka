@@ -4,55 +4,107 @@ import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Calculator,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   HelpCircle,
   Info,
-  Volume2,
+  MinusCircle,
   Phone,
+  ShieldCheck,
+  Sparkles,
+  Volume2,
 } from "lucide-react";
 import type { Comparison } from "../../lib/compare";
 import type { Row } from "../../lib/summary";
 import type { UIStrings } from "../../lib/ui";
+import type { ExtraUI } from "../../lib/ui-extra";
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
-function statusMeta(status: Row["status"], t: UIStrings) {
-  if (status === "aligned")
-    return { label: t.aligned, icon: <Check size={13} strokeWidth={2.4} /> };
-  if (status === "conflicting")
-    return { label: t.conflict, icon: <AlertCircle size={13} strokeWidth={2.2} /> };
-  return { label: t.unclear, icon: <HelpCircle size={13} strokeWidth={2.1} /> };
+function statusMeta(status: Row["status"], t: UIStrings, tx: ExtraUI) {
+  switch (status) {
+    case "aligned":
+      return {
+        label: t.aligned,
+        cls: "aligned",
+        icon: <Check size={13} strokeWidth={2.4} />,
+      };
+    case "conflicting":
+      return {
+        label: t.conflict,
+        cls: "conflicting",
+        icon: <AlertCircle size={13} strokeWidth={2.2} />,
+      };
+    case "missing":
+      return {
+        label: tx.missing,
+        cls: "missing",
+        icon: <MinusCircle size={13} strokeWidth={2.1} />,
+      };
+    case "ambiguous":
+      return {
+        label: tx.ambiguous,
+        cls: "ambiguous",
+        icon: <HelpCircle size={13} strokeWidth={2.1} />,
+      };
+    case "needs_confirmation":
+      return {
+        label: tx.needsConfirmation,
+        cls: "unclear",
+        icon: <ShieldCheck size={13} strokeWidth={2.1} />,
+      };
+  }
 }
 
 export function CompareReveal({
   rows,
   flags,
+  meta,
   reviewed,
+  version,
+  modeLabel,
+  isSnapshot,
+  snapshotDate,
   t,
+  tx,
   onBack,
   onResolve,
   onConfirm,
   onOpenDetails,
   onOpenListen,
   onOpenMediator,
+  onRerunLive,
+  onSelectIssue,
 }: {
   rows: Row[];
   flags: Comparison["flags"];
+  meta?: Comparison["meta"];
   reviewed: boolean;
+  version: number;
+  modeLabel?: string;
+  isSnapshot?: boolean;
+  snapshotDate?: string;
   t: UIStrings;
+  tx: ExtraUI;
   onBack: () => void;
   onResolve: () => void;
   onConfirm: () => void;
   onOpenDetails: () => void;
   onOpenMediator?: () => void;
   onOpenListen: () => void;
+  onRerunLive?: () => void;
+  onSelectIssue?: (index: number) => void;
 }) {
   const [page, setPage] = useState(0);
   const [compact, setCompact] = useState(false);
+  const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 720px)");
@@ -65,16 +117,45 @@ export function CompareReveal({
   const pageSize = compact ? 3 : 5;
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
   const safePage = Math.min(page, totalPages - 1);
-  const visible = rows.slice(safePage * pageSize, safePage * pageSize + pageSize);
+  const start = safePage * pageSize;
+  const visible = rows.slice(start, start + pageSize);
 
   const agreedCount = rows.filter((r) => r.value.trim()).length;
   const openCount = rows.filter((r) => !r.value.trim()).length;
   const needsFlagReview = flags.length > 0 && !reviewed;
   const headline = t.revealHeadline(agreedCount, openCount);
+  const degraded =
+    meta && (meta.auditStatus === "unavailable" || meta.prismStatus === "unavailable");
 
   return (
     <div className="stage stage--reveal">
       <div className="stage-top-copy">
+        {(modeLabel || isSnapshot) && (
+          <div className="reveal-badges">
+            {modeLabel && (
+              <span className="mode-pill">
+                {modeLabel} · v{version}
+              </span>
+            )}
+            {isSnapshot && (
+              <span className="mode-pill mode-pill--snapshot">
+                <Sparkles size={12} />
+                {tx.snapshotBadge}
+                {snapshotDate ? ` (${snapshotDate.slice(0, 10)})` : ""}
+              </span>
+            )}
+            {isSnapshot && onRerunLive && (
+              <button
+                type="button"
+                className="text-action"
+                onClick={onRerunLive}
+              >
+                {tx.runLiveAi}
+              </button>
+            )}
+          </div>
+        )}
+
         <motion.h1
           className="stage-title stage-title--reveal"
           initial={{ opacity: 0, y: 12 }}
@@ -97,8 +178,22 @@ export function CompareReveal({
                 : t.reviewNotesToCheck(flags.length)}
             </button>
           )}
+          {degraded && (
+            <span className="flag-pill flag-pill--warn" role="status">
+              <AlertTriangle size={14} />
+              {meta?.auditStatus === "unavailable" && meta?.prismStatus === "unavailable"
+                ? "Independent audit & Prism temporarily unavailable — review carefully."
+                : meta?.auditStatus === "unavailable"
+                  ? "Independent audit unavailable — check originals directly."
+                  : "Prism semantic check unavailable — fallback rules applied."}
+            </span>
+          )}
           {openCount > 0 && onOpenMediator && (
-            <button type="button" className="text-action mediator-trigger" onClick={onOpenMediator}>
+            <button
+              type="button"
+              className="text-action mediator-trigger"
+              onClick={onOpenMediator}
+            >
               <Phone size={15} /> {t.talkMediator}
             </button>
           )}
@@ -107,7 +202,9 @@ export function CompareReveal({
               <Volume2 size={15} strokeWidth={1.8} />
               {t.listen}
             </button>
-            <span className="dot-sep" aria-hidden="true">·</span>
+            <span className="dot-sep" aria-hidden="true">
+              ·
+            </span>
             <button type="button" className="text-action" onClick={onOpenDetails}>
               {t.details}
             </button>
@@ -125,17 +222,52 @@ export function CompareReveal({
 
         <ul className="compare-list">
           {visible.map((row, idx) => {
-            const meta = statusMeta(row.status, t);
+            const absIndex = start + idx;
+            const metaInfo = statusMeta(row.status, t, tx);
             const resolvedManually = row.status !== "aligned" && !!row.value.trim();
+            const isExpanded = expandedIndex === absIndex;
+            const hasDetail =
+              row.status !== "aligned" ||
+              !!row.financialImpact ||
+              !!row.reviewFlag ||
+              !!row.sourceExcerptA ||
+              !!row.sourceExcerptB;
             return (
               <motion.li
-                key={`${safePage}-${row.topic}-${idx}`}
-                className={`compare-row compare-row--${resolvedManually ? "aligned" : row.status}`}
+                key={`${safePage}-${row.topic}-${absIndex}`}
+                className={`compare-row compare-row--${resolvedManually ? "aligned" : metaInfo.cls} ${isExpanded ? "is-expanded" : ""}`}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.3, delay: idx * 0.045, ease }}
               >
-                <div className="term-name">{row.topic}{resolvedManually && <small className="agreed-result">{row.value}</small>}</div>
+                <div className="term-name">
+                  <button
+                    type="button"
+                    className="term-expand-btn"
+                    aria-expanded={isExpanded}
+                    onClick={() =>
+                      setExpandedIndex(isExpanded ? null : absIndex)
+                    }
+                    disabled={!hasDetail}
+                  >
+                    <span>{row.topic}</span>
+                    {hasDetail &&
+                      (isExpanded ? (
+                        <ChevronUp size={13} strokeWidth={2} />
+                      ) : (
+                        <ChevronDown size={13} strokeWidth={2} />
+                      ))}
+                  </button>
+                  {resolvedManually && (
+                    <small className="agreed-result">{row.value}</small>
+                  )}
+                  {!resolvedManually && row.financialImpact?.amountDiff !== undefined && (
+                    <small className="impact-chip">
+                      <Calculator size={11} strokeWidth={2.2} />
+                      {row.financialImpact.formula}
+                    </small>
+                  )}
+                </div>
                 <motion.div
                   className="term-side term-side--a"
                   initial={{ opacity: 0, x: -12 }}
@@ -155,7 +287,9 @@ export function CompareReveal({
                   <span>{row.b || t.notStated}</span>
                 </motion.div>
                 <div className="term-status">
-                  <span className={`status-mark status-mark--${resolvedManually ? "resolved" : row.status}`}>
+                  <span
+                    className={`status-mark status-mark--${resolvedManually ? "resolved" : metaInfo.cls}`}
+                  >
                     {resolvedManually ? (
                       <>
                         <Check size={13} strokeWidth={2.4} />
@@ -163,12 +297,75 @@ export function CompareReveal({
                       </>
                     ) : (
                       <>
-                        {meta.icon}
-                        {meta.label}
+                        {metaInfo.icon}
+                        {metaInfo.label}
                       </>
                     )}
                   </span>
                 </div>
+
+                {isExpanded && (
+                  <div className="row-insight">
+                    <div className="row-insight-grid">
+                      <div>
+                        <strong className="insight-label">{tx.whyFlagged}</strong>
+                        <p>{row.explanation}</p>
+                        {row.financialImpact && (
+                          <p className="insight-math">
+                            <Calculator size={13} strokeWidth={2} />
+                            <span>
+                              <strong>{tx.financialImpact}:</strong>{" "}
+                              {row.financialImpact.summary} (
+                              <code>{row.financialImpact.formula}</code>)
+                            </span>
+                          </p>
+                        )}
+                        {row.reviewFlag && (
+                          <p className="insight-flag">
+                            <AlertTriangle size={13} strokeWidth={2} />
+                            <span>
+                              <strong>Independent audit ({row.reviewFlag.severity}):</strong>{" "}
+                              {row.reviewFlag.detail}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                      {(row.sourceExcerptA || row.sourceExcerptB) && (
+                        <div>
+                          <strong className="insight-label">{tx.sourceExcerpts}</strong>
+                          {row.sourceExcerptA && (
+                            <p className="excerpt-line excerpt-line--a">
+                              <b>A</b> “{row.sourceExcerptA}”
+                            </p>
+                          )}
+                          {row.sourceExcerptB && (
+                            <p className="excerpt-line excerpt-line--b">
+                              <b>B</b> “{row.sourceExcerptB}”
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <div className="row-insight-foot">
+                      <span className="insight-source">
+                        Check: {row.decisionSource}
+                        {row.confidence > 0
+                          ? ` · ${Math.round(row.confidence * 100)}%`
+                          : ""}
+                      </span>
+                      {onSelectIssue && (
+                        <button
+                          type="button"
+                          className="text-action"
+                          onClick={() => onSelectIssue(absIndex)}
+                        >
+                          {resolvedManually ? t.edit : "Resolve this term"}
+                          <ArrowRight size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </motion.li>
             );
           })}
@@ -181,7 +378,10 @@ export function CompareReveal({
               className="icon-btn"
               aria-label="Previous terms"
               disabled={safePage === 0}
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              onClick={() => {
+                setExpandedIndex(null);
+                setPage((p) => Math.max(0, p - 1));
+              }}
             >
               <ChevronLeft size={16} />
             </button>
@@ -193,7 +393,10 @@ export function CompareReveal({
               className="icon-btn"
               aria-label="Next terms"
               disabled={safePage >= totalPages - 1}
-              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              onClick={() => {
+                setExpandedIndex(null);
+                setPage((p) => Math.min(totalPages - 1, p + 1));
+              }}
             >
               <ChevronRight size={16} />
             </button>

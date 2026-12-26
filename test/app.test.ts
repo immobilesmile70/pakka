@@ -41,11 +41,17 @@ test("Mayura chunks stay within limit and retain wording", () => {
 test("mediator receives unresolved terms only, summary contains accepted edits", () => {
   const row: Row = {
     status: "conflicting",
+    category: "pricing",
     topic: "Price",
     a: "100",
     b: "500",
+    sourceExcerptA: "100",
+    sourceExcerptB: "500",
     confidence: 0.93,
+    explanation: "Amounts differ by 400.",
     question: "What price?",
+    decisionSource: "deterministic",
+    matchedBy: ["money:diff"],
     value: "",
   };
   const rows = [row, { ...row, topic: "Already resolved", value: "200" }];

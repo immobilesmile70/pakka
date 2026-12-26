@@ -15,7 +15,11 @@ async function main() {
   const result = await compare(sources);
   console.log(JSON.stringify(result, null, 2));
   assert(result.terms.some((t) => t.status === "aligned"));
-  assert(result.terms.some((t) => t.status === "unclear"));
+  assert(
+    result.terms.some((t) =>
+      ["missing", "ambiguous", "needs_confirmation"].includes(t.status),
+    ),
+  );
   assert(
     result.terms.some(
       (t) =>

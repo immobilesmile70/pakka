@@ -21,27 +21,29 @@ export function sarvam() {
 }
 
 const traffic = new Map<string, { count: number; until: number }>();
-function guard(req: Request, limit: number) {
+export function isSameOrigin(req: Request) {
   const origin = req.headers.get("origin");
-  const sdkRequest =
-    req.method === "GET" &&
-    req.headers.get("sec-fetch-site") === "same-origin" &&
-    req.headers.get("x-pakka-voice") === "call";
-  if (
-    !sdkRequest &&
-    (!origin ||
-      origin === "null" ||
-      new URL(origin).host !== req.headers.get("host"))
-  )
+  if (!origin || origin === "null") return false;
+  try {
+    return new URL(origin).host === req.headers.get("host");
+  } catch {
+    return false;
+  }
+}
+function guard(req: Request, limit: number) {
+  const sameOriginGet =
+    req.method === "GET" && req.headers.get("sec-fetch-site") === "same-origin";
+  if (!sameOriginGet && !isSameOrigin(req))
     throw new Problem("Use this feature from PAKKA.", 403);
   if (Number(req.headers.get("content-length")) > 4200000)
     throw new Problem("Files must be smaller than 4 MB.", 413);
   const now = Date.now();
   for (const [id, bucket] of traffic)
     if (bucket.until <= now) traffic.delete(id);
+  const forwarded = req.headers.get("x-vercel-forwarded-for");
   const ip =
-    req.headers.get("x-vercel-forwarded-for") ??
-    req.headers.get("x-real-ip") ??
+    (forwarded ? forwarded.split(",")[0]?.trim() : "") ||
+    req.headers.get("x-real-ip") ||
     "local";
   const id = ip + new URL(req.url).pathname;
   const bucket = traffic.get(id) ?? { count: 0, until: now + 60000 };
@@ -52,6 +54,12 @@ function guard(req: Request, limit: number) {
 
 export function publicError(err: unknown) {
   if (err instanceof Problem) return err;
+  const name = (err as { name?: string })?.name;
+  if (name === "AbortError" || name === "TimeoutError")
+    return new Problem(
+      "The request took too long. Please try again with shorter text.",
+      504,
+    );
   const status = (err as { statusCode?: number })?.statusCode;
   if (status === 429)
     return new Problem("Sarvam is busy. Please try again shortly.", 429);

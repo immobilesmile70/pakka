@@ -9,13 +9,22 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  LockKeyhole,
   Printer,
   RotateCcw,
   Volume2,
 } from "lucide-react";
-import type { Language } from "../../lib/languages";
+import { languages, type Language } from "../../lib/languages";
 import { summary, type Row } from "../../lib/summary";
 import type { UIStrings } from "../../lib/ui";
+import type { ExtraUI } from "../../lib/ui-extra";
+import {
+  buildBilingualReceiptText,
+  computeReceiptId,
+  formatReceiptTimestamp,
+  type ReceiptChange,
+  type ReceiptMeta,
+} from "../../lib/receipt";
 import { ReadoutPanel } from "./ReadoutPanel";
 import { CoworkChecklist } from "./CoworkChecklist";
 
@@ -26,7 +35,15 @@ export function AgreementStage({
   language,
   languagesBySide,
   checked,
+  confirmationTimes,
+  version,
+  mode,
+  roomId,
+  myRole,
+  history,
+  sources,
   t,
+  tx,
   onToggleCheck,
   onEdit,
   onReset,
@@ -37,7 +54,15 @@ export function AgreementStage({
   language: Language;
   languagesBySide: { a: Language; b: Language };
   checked: { a: boolean; b: boolean };
+  confirmationTimes?: { a: string | null; b: string | null };
+  version: number;
+  mode: ReceiptMeta["mode"];
+  roomId?: string;
+  myRole?: "a" | "b"; // set only in blind-room-live where each seat confirms its own side
+  history?: ReceiptChange[];
+  sources?: { a: { text: string; language: Language }; b: { text: string; language: Language } };
   t: UIStrings;
+  tx: ExtraUI;
   onToggleCheck: (side: "a" | "b", value: boolean) => void;
   onEdit: () => void;
   onReset: () => void;
@@ -47,6 +72,8 @@ export function AgreementStage({
   const [copied, setCopied] = useState(false);
   const [page, setPage] = useState(0);
   const [compact, setCompact] = useState(false);
+  const [receiptId, setReceiptId] = useState("");
+  const [confirmedAt, setConfirmedAt] = useState("");
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 720px)");
@@ -58,16 +85,60 @@ export function AgreementStage({
 
   const complete = checked.a && checked.b;
   const text = summary(rows);
+
+  useEffect(() => {
+    if (complete && !confirmedAt) {
+      const latest = [confirmationTimes?.a, confirmationTimes?.b]
+        .filter((x): x is string => !!x)
+        .sort()
+        .at(-1);
+      setConfirmedAt(latest || new Date().toISOString());
+    } else if (!complete && confirmedAt) {
+      setConfirmedAt("");
+    }
+  }, [complete, confirmationTimes?.a, confirmationTimes?.b, confirmedAt]);
+
+  useEffect(() => {
+    let active = true;
+    computeReceiptId(version, rows, mode, complete ? confirmedAt : undefined).then(
+      (id) => {
+        if (active) setReceiptId(id);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [version, rows, mode, complete, confirmedAt]);
+
   const showInlineReadouts =
     languagesBySide.a !== "en" || languagesBySide.b !== "en";
   const pageSize = compact ? (showInlineReadouts ? 2 : 3) : 4;
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
   const safePage = Math.min(page, totalPages - 1);
-  const visibleRows = rows.slice(safePage * pageSize, safePage * pageSize + pageSize);
+  const visibleRows = rows.slice(
+    safePage * pageSize,
+    safePage * pageSize + pageSize,
+  );
+
+  const modeBadge =
+    mode === "blind-room-live"
+      ? `${tx.blindRoomBadge}${roomId ? ` · ${roomId}` : ""}`
+      : mode === "blind-room-sealed"
+        ? `${tx.sealedLinkBadge}${roomId ? ` · ${roomId}` : ""}`
+        : tx.demoModeBadge;
 
   async function copySummary() {
     try {
-      await navigator.clipboard.writeText(text);
+      const fullText = complete
+        ? buildBilingualReceiptText({
+            receiptId: receiptId || "PENDING",
+            version,
+            mode,
+            confirmedAt: confirmedAt || new Date().toISOString(),
+            rows,
+          })
+        : text;
+      await navigator.clipboard.writeText(fullText);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -89,6 +160,16 @@ export function AgreementStage({
             <Check size={24} strokeWidth={2.5} />
           </motion.div>
         )}
+        <div className="agreement-meta-pills">
+          <span className="mode-pill">
+            {mode !== "single-device-demo" && <LockKeyhole size={11} />}
+            {modeBadge}
+          </span>
+          <span className="mode-pill">
+            {tx.version} v{version}
+            {receiptId ? ` · ${receiptId}` : ""}
+          </span>
+        </div>
         <motion.h1
           key={complete ? "pakka" : "confirm"}
           className={complete ? "hero-pakka" : "stage-title"}
@@ -99,27 +180,42 @@ export function AgreementStage({
           {complete ? t.pakkaTitle : t.confirmTitle}
         </motion.h1>
         <p className="stage-sub">
-          {complete ? t.pakkaSub : t.confirmSub}
+          {complete
+            ? `${t.pakkaSub}${confirmedAt ? ` · ${formatReceiptTimestamp(confirmedAt)}` : ""}`
+            : t.confirmSub}
         </p>
       </div>
 
       <section className="record-sheet" aria-label="Shared wording">
+        <div className="print-receipt-header" aria-hidden="true">
+          <strong>PAKKA? Agreement Record</strong>
+          <span>
+            {tx.receiptId}: {receiptId} · {tx.version}: v{version} · {modeBadge}
+          </span>
+          {confirmedAt && (
+            <span>
+              {tx.confirmedAt}: {formatReceiptTimestamp(confirmedAt)}
+            </span>
+          )}
+        </div>
+
         <div className="record-rows record-rows--screen">
-          {visibleRows.map((t, i) => (
+          {visibleRows.map((item, i) => (
             <div className="record-row" key={`${safePage}-${i}`}>
-              <span className="record-topic">{t.topic}</span>
-              <span className="record-value">{t.value}</span>
+              <span className="record-topic">{item.topic}</span>
+              <span className="record-value">{item.value}</span>
             </div>
           ))}
         </div>
         <div className="record-rows record-rows--print" aria-hidden="true">
-          {rows.map((t, i) => (
+          {rows.map((item, i) => (
             <div className="record-row" key={i}>
-              <span className="record-topic">{t.topic}</span>
-              <span className="record-value">{t.value}</span>
+              <span className="record-topic">{item.topic}</span>
+              <span className="record-value">{item.value}</span>
             </div>
           ))}
         </div>
+
         {totalPages > 1 && (
           <div className="pager no-print" aria-label="Agreement pages">
             <button
@@ -145,6 +241,40 @@ export function AgreementStage({
             </button>
           </div>
         )}
+
+        <div className="print-receipt-footer" aria-hidden="true">
+          <p>
+            <strong>Participant A:</strong>{" "}
+            {checked.a
+              ? `Confirmed${confirmationTimes?.a ? ` at ${formatReceiptTimestamp(confirmationTimes.a)}` : ""}`
+              : "Pending"}{" "}
+            ({languages[languagesBySide.a]})
+          </p>
+          <p>
+            <strong>Participant B:</strong>{" "}
+            {checked.b
+              ? `Confirmed${confirmationTimes?.b ? ` at ${formatReceiptTimestamp(confirmationTimes.b)}` : ""}`
+              : "Pending"}{" "}
+            ({languages[languagesBySide.b]})
+          </p>
+          {history && history.length > 0 && (
+            <p className="print-history">
+              <strong>{tx.changeHistory}:</strong>{" "}
+              {history
+                .slice(-6)
+                .map((h) => `v${h.version} ${h.topic} (${h.by.toUpperCase()})`)
+                .join(" · ")}
+            </p>
+          )}
+          {sources && (
+            <div className="print-evidence">
+              <strong>{tx.evidenceSummary}:</strong>
+              <p>A ({languages[sources.a.language]}): {sources.a.text.slice(0, 600)}</p>
+              <p>B ({languages[sources.b.language]}): {sources.b.text.slice(0, 600)}</p>
+            </div>
+          )}
+          <p className="print-disclaimer">{tx.legalDisclaimer}</p>
+        </div>
       </section>
 
       {showInlineReadouts && (
@@ -156,7 +286,7 @@ export function AgreementStage({
                 key={`${s}-${languagesBySide[s]}`}
                 text={text}
                 initial={languagesBySide[s]}
-                title={`Participant ${s.toUpperCase()}`}
+                title={s === "a" ? t.participantA : t.participantB}
                 compact
               />
             ))}
@@ -164,42 +294,74 @@ export function AgreementStage({
       )}
 
       <div className="confirm-pair">
-        {(["a", "b"] as const).map((side) => (
-          <label
-            key={side}
-            className={`confirm-card confirm-card--${side} ${checked[side] ? "is-checked" : ""}`}
-          >
-            <input
-              type="checkbox"
-              checked={checked[side]}
-              onChange={(e) => onToggleCheck(side, e.target.checked)}
-            />
-            <span className="confirm-check-ui" aria-hidden="true">
-              {checked[side] && <Check size={14} strokeWidth={2.6} />}
-            </span>
-            <span className="confirm-text">
-              <strong>{side === "a" ? t.participantA : t.participantB}</strong>
-              <small>{t.iAgree}</small>
-            </span>
-          </label>
-        ))}
+        {(["a", "b"] as const).map((side) => {
+          const lockedByRole = !!myRole && myRole !== side;
+          return (
+            <label
+              key={side}
+              className={`confirm-card confirm-card--${side} ${checked[side] ? "is-checked" : ""} ${lockedByRole ? "is-remote" : ""}`}
+            >
+              <input
+                type="checkbox"
+                checked={checked[side]}
+                disabled={lockedByRole}
+                onChange={(e) => onToggleCheck(side, e.target.checked)}
+              />
+              <span className="confirm-check-ui" aria-hidden="true">
+                {checked[side] && <Check size={14} strokeWidth={2.6} />}
+              </span>
+              <span className="confirm-text">
+                <strong>
+                  {side === "a" ? t.participantA : t.participantB}
+                  {myRole === side ? " (you)" : ""}
+                </strong>
+                <small>
+                  {lockedByRole
+                    ? checked[side]
+                      ? `Confirmed v${version}`
+                      : `Waiting for confirmation of v${version}`
+                    : `${t.iAgree} (v${version})`}
+                </small>
+              </span>
+            </label>
+          );
+        })}
       </div>
 
+      <p className="receipt-disclaimer no-print">{tx.legalDisclaimer}</p>
+
       <div className="agreement-context no-print">
-        {complete && <>
-          <CoworkChecklist key={language} language={language} rows={rows} t={t} />
-          <span className="dot-sep" aria-hidden="true">·</span>
-        </>}
+        {complete && (
+          <>
+            <CoworkChecklist
+              key={language}
+              language={language}
+              rows={rows}
+              t={t}
+            />
+            <span className="dot-sep" aria-hidden="true">
+              ·
+            </span>
+          </>
+        )}
         <button type="button" className="text-action" onClick={onOpenListen}>
           <Volume2 size={15} strokeWidth={1.8} />
           {t.listenTranslate}
         </button>
-        <span className="dot-sep" aria-hidden="true">·</span>
+        <span className="dot-sep" aria-hidden="true">
+          ·
+        </span>
         <button type="button" className="text-action" onClick={copySummary}>
-          {copied ? <Check size={15} strokeWidth={2} /> : <Copy size={15} strokeWidth={1.8} />}
+          {copied ? (
+            <Check size={15} strokeWidth={2} />
+          ) : (
+            <Copy size={15} strokeWidth={1.8} />
+          )}
           {copied ? t.copied : t.copyWording}
         </button>
-        <span className="dot-sep" aria-hidden="true">·</span>
+        <span className="dot-sep" aria-hidden="true">
+          ·
+        </span>
         <button type="button" className="text-action" onClick={onOpenDub}>
           <AudioLines size={15} strokeWidth={1.8} />
           {t.translateRecording}
