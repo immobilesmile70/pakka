@@ -213,6 +213,10 @@ async function main() {
     await pageB.screenshot({ path: output + "/two-device-sync.png" });
     // Capture mutual approval after A approves first
     await pageA.locator(".proposal .btn").click();
+    await expect(pageA.locator(".guide-title")).toContainText(
+      "Waiting for Participant B to agree.",
+      { timeout: 15000 },
+    );
     await expect(pageB.locator(".proposal .btn")).toContainText("Participant B", {
       timeout: 15000,
     });

@@ -178,8 +178,11 @@ export function RoomSetupForm({
     <div className="room-setup">
       <p className="sheet-copy">{g.roomSubtitle}</p>
       {modeInfo?.supportsLiveSync && (
-        <div className="segmented">
+        <div className="segmented" role="tablist" aria-label={g.room}>
           <button
+            type="button"
+            role="tab"
+            aria-selected={!joining}
             disabled={busy}
             className={!joining ? "is-active" : ""}
             onClick={() => setJoining(false)}
@@ -187,6 +190,9 @@ export function RoomSetupForm({
             {g.createRoomTab}
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={joining}
             disabled={busy}
             className={joining ? "is-active" : ""}
             onClick={() => setJoining(true)}

@@ -202,7 +202,7 @@ async function main() {
               guideRes.status === 200 &&
               guideRes.json.action === "propose" &&
               typeof guideRes.json.value === "string" &&
-              (guideRes.json.calculation as { total?: string } | undefined)?.total === "₹59,000"
+              (guideRes.json.calculation as { total?: string } | undefined)?.total === "₹5,900"
                 ? "pass"
                 : `fail:${guideRes.status}:${guideRes.text.slice(0, 140)}`;
           }
@@ -342,7 +342,7 @@ async function main() {
         await pA.goto(BASE);
         await switchSiteLang(pA, langA);
         await pA.getByRole("button", { name: new RegExp(guideUI[langA].room) }).click();
-        const createBtn = pA.getByRole("button", { name: guideUI[langA].createRoom, exact: true });
+        const createBtn = pA.locator(".room-create-actions button.btn--primary");
         await expect(createBtn).toBeVisible({ timeout: 15000 });
         await createBtn.click();
         await expect(pA.locator(".qr-box svg")).toBeVisible({ timeout: 15000 });

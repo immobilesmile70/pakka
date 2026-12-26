@@ -34,7 +34,7 @@ export async function GET(req: Request, ctx: Ctx) {
     }
     const role = requireAuthRole(room, extractRoomToken(req));
     return serializeRoomForRole(room, role);
-  }, 60)(req);
+  }, 120)(req);
 }
 
 export async function DELETE(req: Request, ctx: Ctx) {
