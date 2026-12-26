@@ -16,7 +16,8 @@
     "documents": "tsx --env-file-if-exists=.env.local scripts/documents.ts",
     "browser": "tsx scripts/browser.ts",
     "dub": "tsx --env-file-if-exists=.env.local scripts/dub.ts",
-    "media": "tsx scripts/media.ts"
+    "media": "tsx scripts/media.ts",
+    "voice": "tsx --env-file-if-exists=.env.local scripts/voice.ts"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^6.0.0",
