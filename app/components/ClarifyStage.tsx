@@ -34,6 +34,7 @@ export function ClarifyStage({
   onNext,
   onBackToReveal,
   onOpenMediator,
+  inCall,
   onRecordingChange,
   amplitudeRef,
 }: {
@@ -51,7 +52,8 @@ export function ClarifyStage({
   onPrev: () => void;
   onNext: () => void;
   onBackToReveal: () => void;
-  onOpenMediator: () => void;
+  inCall: boolean;
+  onOpenMediator?: () => void;
   onRecordingChange: (recording: boolean) => void;
   amplitudeRef: React.RefObject<number>;
 }) {
@@ -75,7 +77,7 @@ export function ClarifyStage({
             <span
               key={i}
               className={
-                i < cursor ? "seg done" : i === cursor ? "seg active" : "seg"
+                (i < queue.length ? rows[queue[i]]?.value.trim() : reviewed) ? "seg done" : i === cursor ? "seg active" : "seg"
               }
             />
           ))}
@@ -133,8 +135,8 @@ export function ClarifyStage({
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.26, ease }}
           >
-            <span className={`clarify-badge clarify-badge--${term.status}`}>
-              {term.status === "conflicting" ? t.diffAccounts : t.needsDetail}
+            <span className={`clarify-badge clarify-badge--${term.value.trim() ? "aligned" : term.status}`}>
+              {term.value.trim() ? <><Check size={15} />{t.resolved}</> : term.status === "conflicting" ? t.diffAccounts : t.needsDetail}
               {" · "}
               {term.topic}
             </span>
@@ -192,14 +194,14 @@ export function ClarifyStage({
                 <label htmlFor={`agreed-${rowIndex}`} className="field-label">
                   {t.agreedWording}
                 </label>
-                <div className="clarify-tools">
+                {!inCall && <div className="clarify-tools">
                   <LanguagePicker
                     label="Dictation language"
                     language={dictateLanguage}
                     change={onDictateLanguageChange}
                     compact
                   />
-                </div>
+                </div>}
               </div>
               <input
                 id={`agreed-${rowIndex}`}
@@ -207,7 +209,7 @@ export function ClarifyStage({
                 className="text-input text-input--lg"
                 maxLength={300}
                 value={term.value}
-                placeholder={t.clarifyPlaceholder}
+                placeholder={inCall ? t.agreedWording : t.clarifyPlaceholder}
                 onChange={(e) => {
                   onEditRow(rowIndex, e.target.value);
                   setTouched(false);
@@ -215,7 +217,7 @@ export function ClarifyStage({
               />
 
               <div className="clarify-voice-row">
-                <DictateControl
+                {!inCall && <DictateControl
                   language={dictateLanguage}
                   t={t}
                   onApply={(value) => {
@@ -224,16 +226,16 @@ export function ClarifyStage({
                   }}
                   onRecordingChange={onRecordingChange}
                   amplitudeRef={amplitudeRef}
-                />
+                />}
 
-                <button
+                {onOpenMediator && rows.some(row => !row.value.trim()) && <button
                   type="button"
                   className="text-action mediator-trigger"
                   onClick={onOpenMediator}
                 >
                   <Phone size={14} strokeWidth={1.9} />
                   {configured ? t.talkMediator : t.aiMediator}
-                </button>
+                </button>}
               </div>
 
               {touched && !term.value.trim() && (

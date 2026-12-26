@@ -26,7 +26,8 @@ import { AgreementStage } from "./components/AgreementStage";
 import { ReadoutPanel } from "./components/ReadoutPanel";
 import { Sheet } from "./components/Sheet";
 import { EvidencePanel } from "./jobs";
-import { DubPanel, MediatorPanel } from "./optional";
+import { MediatorPanel } from "./components/MediatorPanel";
+import { DubPanel } from "./optional";
 
 const sides = ["a", "b"] as const;
 type Side = (typeof sides)[number];
@@ -46,7 +47,6 @@ type ActiveSheet =
   | "document"
   | "details"
   | "listen"
-  | "mediator"
   | "dub"
   | "about"
   | "reset";
@@ -95,6 +95,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
   const [dictateLanguage, setDictateLanguage] = useState<Language>("en");
   const [clarifyQueue, setClarifyQueue] = useState<number[]>([]);
   const [clarifyCursor, setClarifyCursor] = useState(0);
+  const [dock, setDock] = useState<"closed" | "expanded" | "compact">("closed");
+  const [inCall, setInCall] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
   const [docTargetSide, setDocTargetSide] = useState<Side>("a");
@@ -241,6 +243,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
   }
 
   function restartAll() {
+    setDock("closed");
+    setInCall(false);
     cancelAutoAdvance();
     compareAbort.current?.abort();
     setPeople(blank);
@@ -335,7 +339,23 @@ export default function Workspace({ configured }: { configured: boolean }) {
     setActiveSheet("reset");
   }
 
-  const unresolvedIssuesText = useMemo(() => issues(rows), [rows]);
+  const showMediator = dock !== "closed" && (stage === "reveal" || stage === "clarify");
+  const openMediator = () => setDock("expanded");
+  function leaveReview(next: "ready" | "confirm") {
+    if (inCall && !window.confirm("End the mediator call and continue?")) return;
+    setDock("closed");
+    setInCall(false);
+    setStage(next);
+  }
+  function showIssue(index: number) {
+    const queue = rows.flatMap((row,i) =>
+      i === index || row.status !== "aligned" || !row.value.trim() ? [i] : []);
+    setClarifyQueue(queue);
+    setClarifyCursor(queue.indexOf(index));
+    setStage("clarify");
+    if (window.matchMedia("(max-width: 959px)").matches) setDock("compact");
+    document.querySelector(".stage-host")?.scrollTo(0,0);
+  }
   const originalIssuesText = useMemo(
     () =>
       result
@@ -387,7 +407,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
         amplitudeRef={amplitudeRef}
       />
 
-      <div className="shell">
+      <div className={showMediator ? "shell has-mediator" : "shell"}>
         <StageHeader
           {...headerStep}
           showLanguage
@@ -730,9 +750,10 @@ export default function Workspace({ configured }: { configured: boolean }) {
                   flags={result.flags}
                   reviewed={reviewed}
                   t={t}
-                  onBack={() => setStage("ready")}
+                  onBack={() => leaveReview("ready")}
+                  onOpenMediator={configured && !showMediator ? openMediator : undefined}
                   onResolve={() => openClarification()}
-                  onConfirm={() => setStage("confirm")}
+                  onConfirm={() => leaveReview("confirm")}
                   onOpenDetails={() => {
                     setDetailsTab("notes");
                     setActiveSheet("details");
@@ -775,11 +796,12 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     } else if (rows.some((r) => !r.value.trim())) {
                       openClarification();
                     } else {
-                      setStage("confirm");
+                      leaveReview("confirm");
                     }
                   }}
                   onBackToReveal={() => setStage("reveal")}
-                  onOpenMediator={() => setActiveSheet("mediator")}
+                  onOpenMediator={showMediator || isRecording ? undefined : openMediator}
+                  inCall={inCall}
                   onRecordingChange={setIsRecording}
                   amplitudeRef={amplitudeRef}
                 />
@@ -823,6 +845,20 @@ export default function Workspace({ configured }: { configured: boolean }) {
           </AnimatePresence>
         </main>
 
+        {showMediator && (
+          <MediatorPanel
+            rows={rows}
+            current={stage === "clarify" ? clarifyQueue[clarifyCursor] : undefined}
+            configured={configured}
+            recording={isRecording}
+            t={t}
+            compact={dock === "compact"}
+            onDock={setDock}
+            onActive={setInCall}
+            onSelect={showIssue}
+            onApply={editRow}
+          />
+        )}
         <footer className="bottombar no-print">
           {stage === "home" ? (
             <div className="home-foot">
@@ -1054,15 +1090,6 @@ export default function Workspace({ configured }: { configured: boolean }) {
             initial={people[listenSide].language}
           />
         </div>
-      </Sheet>
-
-      <Sheet
-        open={activeSheet === "mediator"}
-        onClose={() => setActiveSheet(null)}
-        title="Talk to Mediator"
-        subtitle="Optional voice walkthrough of unresolved points"
-      >
-        <MediatorPanel configured={configured} issues={unresolvedIssuesText} />
       </Sheet>
 
       <Sheet

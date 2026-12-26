@@ -12,6 +12,7 @@ import {
   HelpCircle,
   Info,
   Volume2,
+  Phone,
 } from "lucide-react";
 import type { Comparison } from "../../lib/compare";
 import type { Row } from "../../lib/summary";
@@ -37,6 +38,7 @@ export function CompareReveal({
   onConfirm,
   onOpenDetails,
   onOpenListen,
+  onOpenMediator,
 }: {
   rows: Row[];
   flags: Comparison["flags"];
@@ -46,6 +48,7 @@ export function CompareReveal({
   onResolve: () => void;
   onConfirm: () => void;
   onOpenDetails: () => void;
+  onOpenMediator?: () => void;
   onOpenListen: () => void;
 }) {
   const [page, setPage] = useState(0);
@@ -64,7 +67,7 @@ export function CompareReveal({
   const safePage = Math.min(page, totalPages - 1);
   const visible = rows.slice(safePage * pageSize, safePage * pageSize + pageSize);
 
-  const agreedCount = rows.filter((r) => r.status === "aligned").length;
+  const agreedCount = rows.filter((r) => r.value.trim()).length;
   const openCount = rows.filter((r) => !r.value.trim()).length;
   const needsFlagReview = flags.length > 0 && !reviewed;
   const headline = t.revealHeadline(agreedCount, openCount);
@@ -92,6 +95,11 @@ export function CompareReveal({
               {reviewed
                 ? t.reviewNotesChecked(flags.length)
                 : t.reviewNotesToCheck(flags.length)}
+            </button>
+          )}
+          {openCount > 0 && onOpenMediator && (
+            <button type="button" className="text-action mediator-trigger" onClick={onOpenMediator}>
+              <Phone size={15} /> {t.talkMediator}
             </button>
           )}
           <div className="reveal-utility">
@@ -127,7 +135,7 @@ export function CompareReveal({
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.3, delay: idx * 0.045, ease }}
               >
-                <div className="term-name">{row.topic}</div>
+                <div className="term-name">{row.topic}{resolvedManually && <small className="agreed-result">{row.value}</small>}</div>
                 <motion.div
                   className="term-side term-side--a"
                   initial={{ opacity: 0, x: -12 }}

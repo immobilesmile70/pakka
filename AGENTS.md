@@ -21,7 +21,7 @@ The stack is Next.js App Router, React, TypeScript, Zod, and the official Sarvam
 | Speech and language | `app/controls.tsx`, `lib/speech.ts`, and the recording, speak, and translate routes. Saaras transcribes submissions, Dictate previews spoken edits before applying them, Mayura translates summaries and clarification questions, and Bulbul generates audio on **Listen**. |
 | Evidence | `lib/documents.ts`, `app/api/document/`, and `app/jobs.tsx`. Start a PDF/JPEG/PNG parse job, poll status, retrieve results, and let the participant review the extracted text before adding it. |
 | Dubbing | `app/optional.tsx`, `app/api/dub/`, and `lib/dub.ts`. Require upload permission in the UI and server route. Use a single speaker and a preset voice. Verify that cloning is disabled before uploading. The translated audio stays separate from the agreement. |
-| Mediation | `app/optional.tsx`, `app/api/voice/`, and `lib/mediator.ts`. Load the browser SDK on demand and use the server to obtain a signed session for the configured agent. Pass only unresolved rows as `unresolved_issues`. The call makes no agreement edits or confirmations. |
+| Mediation | `app/components/MediatorPanel.tsx`, `app/api/voice/`, `app/api/mediation/`, and `lib/mediator.ts`. Load the browser SDK on demand and use the server to obtain a signed session for the configured agent. Pass only unresolved rows as `unresolved_issues`. Keep the dock mounted between comparison and clarification. Only participant transcript turns can produce verbatim drafts through 105B. Applying one requires a tap and resets confirmations. The call makes no automatic edits or confirmations. |
 | Cowork | `app/components/CoworkChecklist.tsx`, `app/api/cowork/`, and `lib/cowork.ts`. Only generate a checklist on request after both confirmations. Send confirmed terms and interface language. Keep task progress separate from the agreement. `npm run cowork:setup` deploys the hosted agent definition and sets the local agent ID. Run the browser test with `--cowork` for live verification. |
 | Shared server code | `lib/api.ts` validates requests, limits traffic, and masks upstream failures. `lib/jobs.ts` signs expiring tickets scoped to document or dubbing jobs. |
 
@@ -35,7 +35,7 @@ The stack is Next.js App Router, React, TypeScript, Zod, and the official Sarvam
 ## Repeat live mediator verification
 
 1. Check for `SARVAM_ORG_ID`, `SARVAM_WORKSPACE_ID`, `SARVAM_APP_ID` and the dedicated `SARVAM_VOICE_API_KEY` without printing their values. See the [agent setup steps](README.md#configure-talk-to-mediator).
-2. Use a committed agent version with an `unresolved_issues` input variable available to the model. Run `npm run voice -- https://pakka-psi.vercel.app` to check outgoing terms, incoming audio and both amounts in the agent transcript. This uses a synthetic English microphone and consumes credits.
+2. Use a committed agent version with an `unresolved_issues` input variable available to the model. Run `npm run voice -- https://pakka-psi.vercel.app` to check outgoing terms, incoming audio and both amounts in the agent transcript and manual approval of a spoken compromise. This uses a synthetic English microphone and consumes credits.
 3. Update the README when verification changes.
 
 ## Run and verify

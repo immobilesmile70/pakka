@@ -50,3 +50,21 @@ export async function signedSession() {
     throw new Problem("No valid session was returned.", 502);
   return { url, reference_id };
 }
+
+type Suggestion = { id: number; value: string };
+
+// Restrict model output to a single verbatim excerpt per open issue.
+export function spokenDrafts(
+  speech: string,
+  open: { id: number }[],
+  suggestions: Suggestion[],
+) {
+  return suggestions.filter(
+    ({ id, value }) =>
+      open.some((row) => row.id === id) &&
+      value.trim() &&
+      value.length <= 300 &&
+      speech.includes(value) &&
+      suggestions.filter((item) => item.id === id).length === 1,
+  );
+}

@@ -78,8 +78,8 @@ async function main() {
     });
     if (process.argv.includes("--voice")) {
       await button("Talk to Mediator").click();
-      const talk = page.locator("dialog").getByRole("button", {
-        name: "Talk to Mediator",
+      const talk = page.locator(".mediator-panel").getByRole("button", {
+        name: "Start call",
         exact: true,
       });
       await expect(talk).toBeEnabled();
@@ -109,7 +109,7 @@ async function main() {
       await talk.click();
       try {
         await expect(
-          page.getByText("In call with the AI mediator."),
+          page.getByText("Mic live"),
         ).toBeVisible({ timeout: 30000 });
         await expect
           .poll(() => sentIssues && returnedAudio, { timeout: 20000 })
@@ -120,7 +120,7 @@ async function main() {
       } finally {
         if (await button("End call").isVisible())
           await button("End call").click();
-        await page.getByRole("button", { name: "Close", exact: true }).click();
+        await button("Close mediator").click();
       }
     }
     await button("Dictate correction").click();

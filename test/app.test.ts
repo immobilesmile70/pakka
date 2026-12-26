@@ -10,7 +10,7 @@ import { startDocument } from "../lib/documents";
 import { endpoint, publicError } from "../lib/api";
 import { GET as mediator } from "../app/api/voice/[...path]/route";
 import { POST as recording } from "../app/api/recording/route";
-import { signedSession } from "../lib/mediator";
+import { signedSession, spokenDrafts } from "../lib/mediator";
 
 test("language matrix and endpoint-specific Odia", () => {
   assert.equal(languageIds.length, 11);
@@ -131,4 +131,15 @@ test("blank rows cannot discard evidence or collapse different commitments", () 
   );
   assert.throws(() => normalize([blank]));
   assert.throws(() => normalize([{ ...price, topic: "" }]));
+});
+
+test("spoken drafts require an open issue, a single value and verbatim wording", () => {
+  const speech="We both agreed on five hundred rupees with delivery on Friday.";
+  const price={id:2,value:"five hundred rupees"};
+  const day={id:3,value:"Friday"};
+  const open=[{id:2},{id:3}];
+  assert.deepEqual(spokenDrafts(speech,open,[price,day]),[price,day]);
+  assert.deepEqual(spokenDrafts(speech,open,[price,{id:2,value:"five"},{id:4,value:"Friday"}, {id:3,value:"Saturday"}]),[]);
+  assert.deepEqual(spokenDrafts(speech,open,[{id:2,value:"500 rupees"}]),[]);
+  assert.deepEqual(spokenDrafts("We both agree",open,[price]),[]);
 });
