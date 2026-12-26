@@ -162,8 +162,16 @@ export function useRecorderCore({
     clearInterval(tickRef.current);
     stopMeter();
     onRecordingChange?.(false);
-    if (recorderRef.current?.state === "recording") {
-      recorderRef.current.stop();
+    const rec = recorderRef.current;
+    recorderRef.current = null;
+    if (rec && rec.state === "recording") {
+      try {
+        rec.stop();
+      } catch {
+        releaseStream();
+      }
+      // Always release mic tracks immediately on stop so browser clears mic-in-use icon right away.
+      releaseStream();
     } else {
       releaseStream();
     }
@@ -199,6 +207,7 @@ export function useRecorderCore({
       rec.onstop = () => {
         stopMeter();
         releaseStream();
+        recorderRef.current = null;
         clearInterval(tickRef.current);
         if(liveRef.current) onRecordingChange?.(false);
         const type = (rec.mimeType || "audio/webm").split(";")[0];

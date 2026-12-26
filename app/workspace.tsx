@@ -54,6 +54,7 @@ import { EvidencePanel } from "./jobs";
 import { MediatorPanel } from "./components/MediatorPanel";
 import { DubPanel } from "./optional";
 import { DemoPicker } from "./components/DemoPicker";
+import { FirstTimeTour } from "./components/FirstTimeTour";
 import {
   RoomInviteView,
   RoomSetupForm,
@@ -2368,6 +2369,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
           </footer>
         )}
       </div>
+
+      <FirstTimeTour active={stage === "home" && !activeSheet} />
 
       {/* Interactive Judge Demo Picker */}
       <Sheet

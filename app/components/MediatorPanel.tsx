@@ -114,6 +114,7 @@ export function MediatorPanel({
   }, [compact]);
 
   const call = useRef<ConversationAgent | null>(null);
+  const audioRef = useRef<{ stop: () => Promise<void> } | null>(null);
   const generation = useRef(0);
   const userStoppedRef = useRef(false);
   const [phase, setPhase] = useState<
@@ -179,7 +180,12 @@ export function MediatorPanel({
     userStoppedRef.current = true;
     generation.current++;
     const agent = call.current;
+    const audio = audioRef.current;
     call.current = null;
+    audioRef.current = null;
+    if (audio) {
+      void audio.stop().catch(() => {});
+    }
     if (agent) {
       void agent.stop().catch(() => {});
     }
@@ -378,6 +384,16 @@ export function MediatorPanel({
       if (version !== generation.current) return;
       let speech = "";
       let lastTurn = 0;
+      const audioInterface = new BrowserAudioInterface();
+      // Guarantee microphone tracks are stopped even if end() fires while start() is pending.
+      const origStart = audioInterface.start.bind(audioInterface);
+      audioInterface.start = async (cb) => {
+        await origStart(cb);
+        if (version !== generation.current) {
+          await audioInterface.stop().catch(() => {});
+        }
+      };
+      audioRef.current = audioInterface;
       const agent = new ConversationAgent({
         apiKey: "",
         baseUrl: "/api/voice/",
@@ -393,7 +409,7 @@ export function MediatorPanel({
           output_sample_rate: 16000,
           agent_variables: buildVoiceAgentVariables(rows, context),
         },
-        audioInterface: new BrowserAudioInterface(),
+        audioInterface,
         eventCallback: async (event) => {
           if (generation.current !== version) return;
           await handleToolEvent(event);
