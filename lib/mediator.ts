@@ -5,9 +5,7 @@ export function voiceConfig() {
     SARVAM_WORKSPACE_ID: workspace,
     SARVAM_APP_ID: app,
   } = process.env;
-  const key =
-    process.env.SARVAM_VOICE_API_KEY?.trim() ||
-    process.env.SARVAM_API_KEY?.trim();
+  const key = process.env.SARVAM_VOICE_API_KEY?.trim();
   if (
     !org ||
     !workspace ||
