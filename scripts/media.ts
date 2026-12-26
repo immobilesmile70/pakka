@@ -13,7 +13,7 @@ async function main() {
     ],
   });
   try {
-    const page = await browser.newPage({ permissions: ["microphone"] });
+    const page = await browser.newPage({ reducedMotion:"reduce", permissions: ["microphone"] });
     const requests: string[] = [];
     page.on("response", (r) => {
       const path = new URL(r.url()).pathname;
@@ -30,7 +30,7 @@ async function main() {
       await page.waitForTimeout(3550);
       await button("Stop recording").click();
     };
-    await button("Start an agreement").click();
+    await page.getByRole("button",{name:/In person/}).click();
     await button("Record").click();
     await stop();
     await expect(page.getByLabel("Participant A submission")).not.toHaveValue(
@@ -68,14 +68,8 @@ async function main() {
     await button("Continue to comparison").click();
     const reply = await comparison;
     if (!reply.ok()) throw Error((await reply.json()).error);
-    await expect(button("Resolve differences")).toBeVisible({
-      timeout: 100000,
-    });
+    await expect(button("Edit")).toBeVisible({timeout:100000});
     expect(requests.some((s) => s.startsWith("/api/voice"))).toBe(false);
-    await button("Resolve differences").click();
-    await expect(button("Dictate correction")).toBeVisible({
-      timeout: 20000,
-    });
     if (process.argv.includes("--voice")) {
       await button("Talk to Mediator").click();
       const talk = page.locator(".mediator-panel").getByRole("button", {
@@ -123,6 +117,7 @@ async function main() {
         await button("Close mediator").click();
       }
     }
+    await button("Edit").click();
     await button("Dictate correction").click();
     await stop();
     const field = page.getByLabel("Spoken correction");
@@ -132,14 +127,16 @@ async function main() {
     await expect(
       page.getByRole("textbox", { name: /Agreed/ }),
     ).toHaveValue(value);
+    await button("Close").click();
     expect(requests).not.toContain("/api/dub");
     await button("Translate recording").click();
     await page.getByLabel("Recording for dubbing").setInputFiles(wav);
-    await expect(button("Translate recording")).toBeDisabled();
+    const dub=page.getByRole("dialog").getByRole("button",{name:"Translate recording",exact:true});
+    await expect(dub).toBeDisabled();
     await page.getByRole("checkbox").check();
-    await expect(button("Translate recording")).toBeEnabled();
+    await expect(dub).toBeEnabled();
     if (process.argv.includes("--dub")) {
-      await button("Translate recording").click();
+      await dub.click();
       await expect(
         page.getByRole("link", { name: "Open translated audio" }),
       ).toBeVisible({ timeout: 320000 });

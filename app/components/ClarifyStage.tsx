@@ -1,4 +1,6 @@
 "use client";
+import {guideUI} from "../../lib/guide-ui";
+import {dialogUI} from "../../lib/dialog-ui";
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -24,6 +26,7 @@ import { DictateControl } from "./VoiceCapture";
 const ease = [0.22, 1, 0.36, 1] as const;
 
 export function ClarifyStage({
+  manual=false,busy=false,
   rows,
   queue,
   cursor,
@@ -45,6 +48,7 @@ export function ClarifyStage({
   onRecordingChange,
   amplitudeRef,
 }: {
+  manual?:boolean;busy?:boolean;
   rows: Row[];
   queue: number[];
   cursor: number;
@@ -66,6 +70,8 @@ export function ClarifyStage({
   onRecordingChange: (recording: boolean) => void;
   amplitudeRef: React.RefObject<number>;
 }) {
+  const g = guideUI[siteLanguage];
+  const d = dialogUI[siteLanguage];
   const showFlagStep = flags.length > 0 && cursor === queue.length;
   const totalSteps = queue.length + (flags.length > 0 ? 1 : 0);
   const rowIndex = !showFlagStep ? queue[cursor] : -1;
@@ -135,7 +141,7 @@ export function ClarifyStage({
   }
 
   const badgeLabel = (item: Row) => {
-    if (item.value.trim()) return t.resolved;
+    if (!manual && item.value.trim()) return t.resolved;
     switch (item.status) {
       case "conflicting":
         return t.diffAccounts;
@@ -152,7 +158,7 @@ export function ClarifyStage({
 
   return (
     <div className="stage stage--clarify">
-      <div className="clarify-progress">
+      <div className="clarify-progress" style={manual?{display:"none"}:undefined}>
         <div className="clarify-progress-bar" aria-hidden="true">
           {Array.from({ length: Math.max(1, totalSteps) }, (_, i) => (
             <span
@@ -333,12 +339,12 @@ export function ClarifyStage({
             <div className="clarify-input-wrap">
               <div className="clarify-input-head">
                 <label htmlFor={`agreed-${rowIndex}`} className="field-label">
-                  {t.agreedWording}
+                  {manual ? g.proposedWording : t.agreedWording}
                 </label>
                 {!inCall && (
                   <div className="clarify-tools">
                     <LanguagePicker
-                      label="Dictation language"
+                      label={d.dictationLanguage}
                       language={dictateLanguage}
                       change={onDictateLanguageChange}
                       compact
@@ -348,9 +354,9 @@ export function ClarifyStage({
               </div>
               <input
                 id={`agreed-${rowIndex}`}
-                aria-label={`Agreed ${term.topic}`}
+                aria-label={d.agreedLabel(term.topic)}
                 className="text-input text-input--lg"
-                maxLength={300}
+                maxLength={400}
                 value={term.value}
                 placeholder={inCall ? t.agreedWording : t.clarifyPlaceholder}
                 onChange={(e) => {
@@ -364,6 +370,7 @@ export function ClarifyStage({
                 {!inCall && (
                   <DictateControl
                     language={dictateLanguage}
+                    siteLanguage={siteLanguage}
                     t={t}
                     onApply={(value) => {
                       onEditRow(rowIndex, value);
@@ -412,7 +419,7 @@ export function ClarifyStage({
               {recheckMsg && !recheckMsg.warning && recheckMsg.ok && (
                 <p className="clarify-ok" role="status">
                   <Check size={14} />
-                  <span>Looks clear and specific.</span>
+                  <span>{d.looksClear}</span>
                 </p>
               )}
 
@@ -443,7 +450,7 @@ export function ClarifyStage({
         <button
           type="button"
           className="btn btn--primary"
-          disabled={!canAdvance && showFlagStep}
+          disabled={busy||(!canAdvance && showFlagStep)}
           onClick={() => {
             if (!canAdvance) {
               setTouched(true);
@@ -453,7 +460,7 @@ export function ClarifyStage({
             onNext();
           }}
         >
-          {isLast ? t.reviewAgreement : t.saveNext}
+          {manual?guideUI[siteLanguage].propose:isLast ? t.reviewAgreement : t.saveNext}
           <ArrowRight size={17} strokeWidth={1.9} />
         </button>
       </div>

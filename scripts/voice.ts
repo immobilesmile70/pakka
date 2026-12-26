@@ -1,3 +1,4 @@
+import {classicExample} from "./guided-flow";
 import { chromium, expect } from "@playwright/test";
 import { resolve } from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -11,7 +12,7 @@ async function main() {
     "wav",
   );
   const decision = await speak(
-    "We both agree that the final price is five thousand five hundred rupees.",
+    "We both agree on a total price of five thousand five hundred rupees.",
     "en",
     "wav",
   );
@@ -28,7 +29,7 @@ async function main() {
     speech.subarray(0, 44),
     Buffer.alloc(32000 * 3),
     speech.subarray(44),
-    Buffer.alloc(32000 * 9),
+    Buffer.alloc(32000 * 16),
     decision.subarray(44),
     Buffer.alloc(32000 * 48),
   ]);
@@ -58,13 +59,14 @@ async function main() {
     await page.goto(process.argv[2] || "http://localhost:3000");
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });
-    await button("Try an example").click();
+    await classicExample(page);
     await button("Continue to comparison").click();
-    await expect(button("Resolve differences")).toBeVisible({
+    await expect(button("All terms")).toBeVisible({
       timeout: 100000,
     });
 
     expect(requests.some((path) => path.startsWith("/api/voice"))).toBe(false);
+    await button("All terms").click();
     await button("Talk to Mediator").click();
     const talk = page.locator(".mediator-panel").getByRole("button", {
       name: "Start call",
@@ -100,11 +102,11 @@ async function main() {
     await talk.click();
     try {
       await expect(page.getByText("Mic live")).toBeVisible({ timeout: 30000 });
+      await button("Minimize mediator").click();
       await button("Resolve differences").click();
       await expect(page.locator(".stage--clarify")).toBeVisible();
-      await page.locator(".clarify-question").click();
+      await page.locator(".guide-title").click();
       await page.setViewportSize({ width: 390, height: 844 });
-      await button("Minimize mediator").click();
       await expect(button("End call")).toBeVisible();
       await expect(page.locator(".med-scroll")).toBeHidden();
       await button("Expand mediator").click();
@@ -148,25 +150,26 @@ async function main() {
         .filter({ hasText: /5,?000|5 thousand/i })
         .first();
       await issue.click();
-      const input = page.getByRole("textbox", { name: /Agreed/ });
-      await expect(input).toHaveValue("");
+      await expect(page.locator(".proposal")).toHaveCount(0);
       await button("Expand mediator").click();
       const value = await draft.locator("strong").innerText();
       await draft.getByRole("button", { name: "Apply" }).click();
-      await expect(input).toHaveValue(value);
-      await expect(page.locator(".med-issue.is-done")).toContainText(value);
+      await expect(page.locator(".proposal strong")).toHaveText(value);
       await expect(button("End call")).toBeVisible();
-      await expect(page.locator(".clarify-badge")).toContainText("Resolved");
+      await page.locator(".proposal .btn").click();
+      await expect(page.locator(".proposal .btn")).toContainText("Participant B");
+      await page.locator(".proposal .btn").click();
+      await expect(page.getByText(/resolved$/i).first()).toBeVisible();
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
         .toBeLessThanOrEqual(390);
       console.log(
-        "Live draft reviewed and applied while the call remained open.",
+        "Live draft reviewed, approved by both participants and applied.",
       );
     } finally {
       if (await button("End call").isVisible())
         await button("End call").click();
-      await button("Close mediator").click({ timeout: 3000 });
+      if(await button("Close mediator").isVisible())await button("Close mediator").click({ timeout: 3000 });
     }
   } finally {
     await browser.close();

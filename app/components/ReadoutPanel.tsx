@@ -4,18 +4,25 @@ import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Volume2 } from "lucide-react";
 import { LanguagePicker, message, post } from "../controls";
 import type { Language } from "../../lib/languages";
+import { UI } from "../../lib/ui";
+import { dialogUI } from "../../lib/dialog-ui";
 
 export function ReadoutPanel({
   text,
   initial,
+  siteLanguage,
   title,
   compact = false,
 }: {
   text: string;
   initial: Language;
+  siteLanguage?: Language;
   title?: string;
   compact?: boolean;
 }) {
+  const uiLang = siteLanguage ?? initial;
+  const t = UI[uiLang];
+  const d = dialogUI[uiLang];
   const [language, setLanguage] = useState<Language>(initial);
   const [translated, setTranslated] = useState("");
   const [error, setError] = useState("");
@@ -86,12 +93,12 @@ export function ReadoutPanel({
         <LanguagePicker
           language={language}
           change={setLanguage}
-          label={title ? `${title} language` : "Read in language"}
+          label={title ? d.participantReadoutLabel(title) : d.readInLanguage}
           compact
         />
       </div>
       <p className="readout-text" lang={language}>
-        {output || (!error ? "Translating…" : "")}
+        {output || (!error ? d.translating : "")}
       </p>
       {error && (
         <p className="inline-error" role="alert">
@@ -116,7 +123,7 @@ export function ReadoutPanel({
           ) : (
             <Volume2 size={15} strokeWidth={1.8} />
           )}
-          {playing ? "Generating audio…" : "Listen"}
+          {playing ? d.generatingAudio : t.listen}
         </button>
       )}
     </div>

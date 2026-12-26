@@ -5,21 +5,27 @@ import { AudioLines, ExternalLink, Upload } from "lucide-react";
 import { LanguagePicker } from "./controls";
 import { useJob } from "./jobs";
 import type { Language } from "../lib/languages";
+import { UI } from "../lib/ui";
+import { dialogUI } from "../lib/dialog-ui";
 
 export function DubPanel({
+  siteLanguage = "en",
   defaultSource = "en",
   defaultTarget = "hi",
 }: {
+  siteLanguage?: Language;
   defaultSource?: Language;
   defaultTarget?: Language;
 }) {
+  const t = UI[siteLanguage];
+  const d = dialogUI[siteLanguage];
   const [source, setSource] = useState<Language>(defaultSource);
   const [target, setTarget] = useState<Language>(
     defaultSource === defaultTarget ? (defaultSource === "en" ? "hi" : "en") : defaultTarget,
   );
   const [permission, setPermission] = useState(false);
   const [file, setFile] = useState<File>();
-  const { start, result, indicator, busy, clear } = useJob("dub");
+  const { start, result, indicator, busy, clear } = useJob("dub", siteLanguage);
 
   function submit() {
     if (!permission || !file || busy || source === target) return;
@@ -33,18 +39,14 @@ export function DubPanel({
 
   return (
     <div className="dub-panel">
-      <p className="sheet-copy">
-        Create a separate translated audio copy for the other person using a
-        single-speaker recording (1s minimum). Uses a preset voice with voice
-        cloning disabled. It does not change your agreement text.
-      </p>
+      <p className="sheet-copy">{d.dubCopy}</p>
 
       <fieldset className="plain-fieldset" disabled={busy}>
         <div className="dub-langs">
           <div className="dub-lang-field">
-            <span className="field-label">From</span>
+            <span className="field-label">{d.fromLabel}</span>
             <LanguagePicker
-              label="Recording language"
+              label={d.recordingLanguage}
               language={source}
               change={(v) => {
                 setSource(v);
@@ -53,9 +55,9 @@ export function DubPanel({
             />
           </div>
           <div className="dub-lang-field">
-            <span className="field-label">To</span>
+            <span className="field-label">{d.toLabel}</span>
             <LanguagePicker
-              label="Output language"
+              label={d.outputLanguage}
               language={target}
               change={(v) => {
                 setTarget(v);
@@ -67,9 +69,9 @@ export function DubPanel({
 
         <label className="file-label">
           <Upload size={18} strokeWidth={1.7} />
-          <span>{file ? file.name : "Choose WAV, MP3, or M4A (max 4 MB)"}</span>
+          <span>{file ? file.name : d.chooseAudioDub}</span>
           <input
-            aria-label="Recording for dubbing"
+            aria-label={d.dubFileLabel}
             type="file"
             accept=".mp3,.wav,.m4a"
             onChange={(e) => {
@@ -86,15 +88,12 @@ export function DubPanel({
             checked={permission}
             onChange={(e) => setPermission(e.target.checked)}
           />
-          <span>
-            I have the speaker’s permission to upload this single-speaker
-            recording to Sarvam and translate it.
-          </span>
+          <span>{d.dubPermission}</span>
         </label>
 
         {source === target && (
           <p className="inline-error" role="alert">
-            Choose two different languages.
+            {d.diffLanguagesError}
           </p>
         )}
 
@@ -106,7 +105,7 @@ export function DubPanel({
             onClick={submit}
           >
             <AudioLines size={16} strokeWidth={1.8} />
-            Translate recording
+            {t.translateRecording}
           </button>
         </div>
       </fieldset>
@@ -123,7 +122,7 @@ export function DubPanel({
             target="_blank"
             rel="noreferrer"
           >
-            Open translated audio
+            {d.openTranslatedAudio}
             <ExternalLink size={14} strokeWidth={1.8} />
           </a>
         </div>

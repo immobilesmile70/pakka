@@ -7,10 +7,16 @@ export function QrCode({
   value,
   size = 180,
   label = "Room invite QR code",
+  fallbackBefore = "This link is too long for a QR code. Use",
+  copyLinkLabel = "Copy link",
+  fallbackAfter = "instead.",
 }: {
   value: string;
   size?: number;
   label?: string;
+  fallbackBefore?: string;
+  copyLinkLabel?: string;
+  fallbackAfter?: string;
 }) {
   const [svg, setSvg] = useState("");
   const [failed, setFailed] = useState(false);
@@ -47,8 +53,7 @@ export function QrCode({
   if (failed) {
     return (
       <p className="qr-fallback">
-        This link is too long for a QR code. Use <strong>Copy link</strong>{" "}
-        instead.
+        {fallbackBefore} <strong>{copyLinkLabel}</strong> {fallbackAfter}
       </p>
     );
   }

@@ -2,7 +2,7 @@
 
 > **Two people leave a conversation confident they agreed. Weeks later, one thought ₹50,000 included GST, the other billed 18% extra, and nobody remembered promising editable source files.**
 
-**PAKKA?** catches *phantom agreements* before anyone says yes. Each party shares what they think the deal is — by voice, text, or quotation PDF, across **10 Indian languages plus English** — **blindly and separately**. Neither side sees the other's wording until both lock their answers server-side. Only then does PAKKA? surface exact contradictions, missing clauses, ambiguous phrasing, grounded financial impact math, one-question-at-a-time clarification, and a bilingual versioned receipt.
+**PAKKA?** catches *phantom agreements* before anyone says yes. Each party shares what they think the deal is — by voice, text, or quotation PDF, across **10 Indian languages plus English** — **blindly and separately**. In live rooms, the server withholds both accounts from the other person until both are locked. In person, participants take turns on a shared device. Only then does PAKKA? surface exact contradictions, missing clauses, ambiguous phrasing, grounded financial impact math, one-question-at-a-time clarification, and a bilingual versioned receipt.
 
 [Open Live App (`pakka-psi.vercel.app`)](https://pakka-psi.vercel.app) · [Evaluation Report](docs/eval-report.md) · [Raw Eval JSON](docs/eval-results.json) · [Language Results](docs/language-results.json) · [Run Locally](#setup-and-local-development)
 
@@ -13,23 +13,29 @@
 No account, signup, or second device required:
 
 1. Open **[pakka-psi.vercel.app](https://pakka-psi.vercel.app)** (or `http://localhost:3000` locally).
-2. Click **Interactive demo** beneath the main buttons.
-3. Choose one of three realistic, fully editable scenarios:
-   - **Freelancer — Pricing, GST & Scope** (`₹50,000` all-in vs `+ 18% GST`, 2 vs 4 revisions, missing Figma IP handoff, vague month-end deadline)
-   - **Contractor — Labour & Materials** (`₹1,20,000` turnkey vs labour-only + actuals, 50% vs 30% advance, missing cleanup, Diwali vs 3 weeks)
-   - **Rental — Deposit & Notice Period** (3-month `₹60,000` vs 2-month `₹40,000` deposit, 60 vs 30 days notice, missing lock-in & rent-hike cap)
-4. Click **Instant preview** (clearly badged **`Pre-captured AI snapshot (cached)`** from our real Sarvam run on `2026-12-26`) to inspect the analysis immediately — **or edit any line and click Run live AI** to execute the full live pipeline against Sarvam right now.
-5. Expand **Price & GST** to inspect verbatim excerpts, conflict explanation, and grounded math (`₹50,000 × 18% = ₹9,000`). Step through **Resolve differences**, test **Check clarity** with vague wording like `"soon"`, confirm both sides, and view the versioned bilingual receipt.
+2. Choose **Try an example**. The first disagreement comes from the labelled freelancer snapshot recorded on 26 December 2026.
+3. Say or type “We agreed on fifty thousand plus eighteen percent GST.” Review the proposed wording and ₹59,000 total. Take turns approving as A and B. A proposal never counts as consent.
+4. **Edit** opens the proposed wording, both source excerpts, alternatives, math, Dictate and the clarity check. **All terms** opens the full comparison, evidence, change history and live rerun. **More examples** opens the editable freelancer, contractor and rental scenarios.
+5. Resolve the remaining differences, review any independent audit notes, then approve the final version separately and print or save the receipt.
 
 ### Two-Device Blind Room Walkthrough
 
-1. Click **Blind room** on the home screen, enter a title, and create a room.
+1. Choose **Online room** and create a room. The optional title is public to anyone with the invite code. Send the invitation privately.
    - **Live synced mode** (when Redis/KV or local server storage is active): generates a room code + shareable link + inline SVG QR code with real-time polling and role-scoped bearer tokens.
    - **Encrypted sealed link mode** (automatic on stateless serverless deployments without a database): encrypts Participant A's locked submission with **AES-256-GCM** inside the shareable `#seal=...` URL/QR so zero plaintext is readable until Participant B submits and locks theirs.
-2. Open the invite link or scan the QR code on a second device (or incognito tab). Participant B sees only that Participant A has locked their side — zero words of A's submission exist in the DOM or network response until B locks too.
-3. Once both lock, PAKKA? reveals the comparison, enforces version-checked confirmations (`409 Conflict` if terms change underneath you), and invalidates **both** confirmations whenever any term is edited.
+2. Open the invite link, scan its QR code, or enter the code in **Join with code** on a second device. Each participant reviews an interpretation of only their own input and explicitly locks their original words. The first person who claims the second seat gets it. There is no identity verification.
+3. After both locks, the server compares both accounts. For live rooms each device approves only its own side. A new proposal replaces earlier approvals and clears final confirmations. The second approval applies the term. Conflicting writes return HTTP 409 and the client polls for the latest state.
+4. Approve the final version from both devices. Reload in the original tab to reconnect with a session token. A sealed link has no shared state, so participants finish review and approval together on the recipient’s device.
+
+### How guidance works
+
+The guide uses the existing Sarvam 105B structured-output pipeline to route speech and text into a small set of actions. The model can propose wording or request navigation. Locking, approving, dismissing and confirming require explicit user actions. The deterministic controller in `lib/resolution.ts` validates changes and recalculates dependent financial previews. The optional live Voice Agent still receives only unresolved terms. Its **Apply** button puts a verbatim spoken draft up for approval.
 
 ---
+
+### Local verification on 26 December 2026
+
+Lint, TypeScript, 23 offline tests, the offline evaluation and the production build passed. Chromium exercised the production build locally with separate participant sessions, private account previews, live comparison, a ₹59,000 GST proposal, independent approvals, receipt recovery after reload, a sealed handoff, Hindi readout and the WebGL fallback. The live microphone and call tests also passed locally. The call test needed a longer pause between the question and the synthetic compromise. These checks used local room storage. Redis and the public deployment were not exercised for this revision.
 
 ## Application Screenshots
 
@@ -41,11 +47,11 @@ No account, signup, or second device required:
 | --- | --- |
 | ![Interactive demo picker with 3 editable scenarios](docs/screenshots/demo-picker.png) | ![Freelancer GST conflict comparison with expanded math and excerpts](docs/screenshots/comparison-freelancer.png) |
 
-| One-Question-at-a-Time Clarification | Mobile Comparison (390×844) |
+| Detailed Term Editor | Mobile Mediator (390×844) |
 | --- | --- |
 | ![One-at-a-time clarification screen with GST financial impact](docs/screenshots/clarify-gst.png) | ![Mobile comparison view at 390px width](docs/screenshots/comparison-mobile.png) |
 
-| Blind Room Invite & Inline SVG QR Code | Blind Participant B View (A Hidden Server-Side) |
+| Earlier room invitation with QR code | Private account entry |
 | --- | --- |
 | ![Blind room share screen with offline SVG QR code](docs/screenshots/blind-room-qr.png) | ![Participant B blind join screen with Participant A hidden](docs/screenshots/blind-room-join-b.png) |
 
@@ -136,7 +142,7 @@ Every integration is user-triggered, server-authenticated, and serves a concrete
 
 | # | Product | Where Used | Endpoint / SDK | Observed Verification |
 | --- | --- | --- | --- | --- |
-| 1 | **[Sarvam 105B](https://docs.sarvam.ai/api-reference/chat/chat-completions-v2)** | Canonical extraction, verbatim excerpts, specific questions, spoken mediator drafts | `POST /v2/chat/completions` (`sarvam-105b`, strict JSON Schema) | Extracted multi-clause freelancer, contractor, and rental deals in 2.3–3.0s; also powers verbatim-only mediator draft extraction. |
+| 1 | **[Sarvam 105B](https://docs.sarvam.ai/api-reference/chat/chat-completions-v2)** | Canonical extraction, private account previews, mediated corrections, verbatim call drafts | `POST /v2/chat/completions` (`sarvam-105b`, strict JSON Schema) | Extracted multi-clause freelancer, contractor, and rental deals in 2.3–3.0s; also powers verbatim-only mediator draft extraction. |
 | 2 | **[Token Factory](https://docs.sarvam.ai/api/token-factory/chat-completions)** | Independent two-pass omission & extraction-error reviewer | `POST /v2/chat/completions` (`glm5.3-flash`) | Flagged omitted clauses (e.g., rent-hike cap, refundability qualifier) and wrong figures; high-severity flags automatically downgrade `aligned` rows to `needs_confirmation`. |
 | 3 | **[Sarvam Prism](https://docs.sarvam.ai/api-reference/decisions/systemone)** | Semantic equivalence, conflict & ambiguity classifier + draft clarity re-check | `POST /v2/systemone` (`sarvam-prism`) | Paired with deterministic rules across 60 eval cases (97.7% precision, 100% on ambiguous & semantic conflicts) and re-checks edited wording. |
 | 4 | **[Saaras v4](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe)** | Voice capture & uploaded audio transcription | `POST /speech-to-text` (`saaras:v4`) | Verified live across all 10 Indian languages + English and via Chromium fake-mic capture. |
@@ -205,7 +211,7 @@ Requires **Node.js 24** and `npm`. Copy `.env.example` to `.env.local` and confi
 | Variable | Required? | Purpose |
 | --- | --- | --- |
 | `SARVAM_API_KEY` | Yes | Core Sarvam API access (105B, Token Factory, Prism, Saaras, Dictate, Mayura, Bulbul, Doc AI, Dubbing, Cowork). |
-| `PAKKA_ROOM_SECRET` | Optional | Dedicated secret for AES-256-GCM sealed room envelopes (falls back to HKDF-derived `SARVAM_API_KEY`). |
+| `PAKKA_ROOM_SECRET` | Optional | Dedicated secret for AES-256-GCM sealed room envelopes (falls back to a key derived from `SARVAM_API_KEY`). |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_*`) | Optional | Enables **live synced cross-device rooms** on Vercel serverless via Upstash Redis (24h TTL). Without them, local dev uses `.local/rooms.json` and Vercel uses stateless encrypted `#seal=` links. |
 | `SARVAM_COWORK_AGENT_ID` | Optional | Created via `npm run cowork:setup` for post-confirmation checklists. |
 | `SARVAM_ORG_ID`, `SARVAM_WORKSPACE_ID`, `SARVAM_APP_ID`, `SARVAM_VOICE_API_KEY` | Optional | Enables live **Talk to Mediator** voice calls. |
@@ -220,7 +226,7 @@ npm run dev          # http://localhost:3000 (microphone needs localhost or HTTP
 ```sh
 npm run check        # TypeScript strict typecheck (tsc --noEmit)
 npm run lint         # ESLint across app/, lib/, scripts/, test/
-npm test             # 19 offline unit + security + blind-room isolation tests
+npm test             # 23 offline tests including room isolation and concurrent approvals
 npm run build        # Voice bundle + Next.js 16 production build
 npm run eval:offline # Offline deterministic evaluation on 60 cases
 ```
@@ -228,8 +234,9 @@ npm run eval:offline # Offline deterministic evaluation on 60 cases
 Live end-to-end checks (consume Sarvam credits, Chromium via `npx playwright install chromium --only-shell`):
 - `npm run eval -- --split all --concurrency 2` — Full 60-case live eval & 105B ablation
 - `npm run browser -- http://localhost:3000` — Classic desktop/mobile flow, Hindi, Bulbul audio, confirm & edit-reset
+- `npx tsx --env-file-if-exists=.env.local scripts/guide-voice.ts http://localhost:3000` checks the synthetic microphone, GST calculation, populated editor and two approvals.
 - `npx tsx scripts/verify-v2.ts http://localhost:3000` — Demo picker, GST math, clarity check, two-context blind room isolation, 401 gate, SVG QR, WebGL fallback, reduced motion, bilingual receipt
-- `npm run media -- http://localhost:3000` / `npm run voice -- https://pakka-psi.vercel.app` — Mic, PDF OCR, Dictate, Voice Agents
+- `npm run media -- http://localhost:3000` / `npm run voice -- http://localhost:3000` — Mic, PDF OCR, Dictate, Voice Agents
 
 ---
 

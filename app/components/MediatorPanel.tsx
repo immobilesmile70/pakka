@@ -13,7 +13,10 @@ import {
 import type { ConversationAgent } from "../generated/voice";
 import { post } from "../controls";
 import { issues, type Row } from "../../lib/summary";
+import type { Language } from "../../lib/languages";
 import type { UIStrings } from "../../lib/ui";
+import { guideUI } from "../../lib/guide-ui";
+import { dialogUI } from "../../lib/dialog-ui";
 
 type Draft = { row: Row; value: string };
 export function MediatorPanel({
@@ -21,6 +24,7 @@ export function MediatorPanel({
   current,
   configured,
   recording,
+  siteLanguage = "en",
   t,
   compact,
   onDock,
@@ -32,6 +36,7 @@ export function MediatorPanel({
   current?: number;
   configured: boolean;
   recording: boolean;
+  siteLanguage?: Language;
   t: UIStrings;
   compact: boolean;
   onDock: (mode: "closed" | "compact" | "expanded") => void;
@@ -39,6 +44,17 @@ export function MediatorPanel({
   onSelect: (index: number) => void;
   onApply: (index: number, value: string) => void;
 }) {
+  const g = guideUI[siteLanguage];
+  const d = dialogUI[siteLanguage];
+  const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const element=dialog.current;
+    if(!element)return;
+    if(element.open)element.close();
+    if(compact)element.show();else element.showModal();
+    title.current?.focus({preventScroll:true});
+    return ()=>element.close();
+  },[compact]);
   const call = useRef<ConversationAgent | null>(null);
   const generation = useRef(0);
   const [phase, setPhase] = useState<
@@ -219,14 +235,14 @@ export function MediatorPanel({
     .join(":");
   const status =
     phase === "connecting"
-      ? "Connecting…"
+      ? d.medConnecting
       : phase === "connected"
-        ? "Mic live"
+        ? d.medMicLive
         : phase === "ended"
-          ? "Call ended"
+          ? d.medCallEnded
           : phase === "error"
-            ? "Connection failed"
-            : "Voice call";
+            ? d.medConnectionFailed
+            : d.medVoiceCall;
   function hangUp() {
     end();
     onActive(false);
@@ -242,17 +258,17 @@ export function MediatorPanel({
       {active ? (
         <>
           <PhoneOff size={16} />{" "}
-          {phase === "connecting" ? t.cancel : "End call"}
+          {phase === "connecting" ? t.cancel : d.medEndCall}
         </>
       ) : (
         <>
-          <Phone size={16} /> {phase === "error" ? "Retry" : "Start call"}
+          <Phone size={16} /> {phase === "error" ? t.retry : d.medStartCall}
         </>
       )}
     </button>
   );
   return (
-    <aside
+    <dialog ref={dialog} onCancel={e=>{e.preventDefault();onDock(active?"compact":"closed")}}
       aria-label={t.aiMediator}
       className={
         "mediator-panel no-print" +
@@ -267,7 +283,7 @@ export function MediatorPanel({
           ref={title}
           aria-expanded={!compact}
           aria-controls="med-body"
-          aria-label={compact ? "Expand mediator" : "Minimize mediator"}
+          aria-label={compact ? d.medExpand : d.medMinimize}
           onClick={() => onDock(compact ? "expanded" : "compact")}
         >
           <span className="med-icon">
@@ -282,9 +298,9 @@ export function MediatorPanel({
               {phase === "connected" && <span> · {time}</span>}
               {compact &&
                 (pending.length ? (
-                  <b> · Review draft</b>
+                  <b> · {d.medReviewDraft}</b>
                 ) : (
-                  <span> · {remaining} open</span>
+                  <span> · {g.openCount(remaining)}</span>
                 ))}
             </span>
           </span>
@@ -294,7 +310,7 @@ export function MediatorPanel({
         {!active && (
           <button
             type="button"
-            aria-label="Close mediator"
+            aria-label={d.medClose}
             className="icon-btn"
             onClick={() => onDock("closed")}
           >
@@ -305,43 +321,29 @@ export function MediatorPanel({
       <div id="med-body" hidden={compact}>
         <div className="med-scroll" ref={panelScroll}>
           {!configured ? (
-            <p>Voice calls are unavailable. You can still edit each issue.</p>
+            <p>{d.medUnavailableBody}</p>
           ) : phase === "error" ? (
-            <p role="alert">
-              Couldn’t connect. Allow microphone access and check your
-              connection, then retry.
-            </p>
+            <p role="alert">{d.medErrorBody}</p>
           ) : phase === "connecting" ? (
-            <p>
-              Allow microphone access when prompted. Wait for the greeting
-              before speaking.
-            </p>
+            <p>{d.medConnectingBody}</p>
           ) : phase === "connected" ? (
-            <p>
-              Take turns speaking. Say the topic and what you both agreed to.
-              Review each draft before applying it.
-            </p>
+            <p>{d.medConnectedBody}</p>
           ) : phase === "ended" ? (
-            <p>
-              Your microphone is off. Review any drafts or finish editing the
-              terms together.
-            </p>
+            <p>{d.medEndedBody}</p>
           ) : (
             <div className="med-guide">
-              <h2>Talk it through together</h2>
+              <h2>{d.medGuideTitle}</h2>
               <ol>
                 <li>
-                  <span>Start the call and allow microphone access.</span>
+                  <span>{d.medGuide1}</span>
+                </li>
+                <li>
+                  <span>{d.medGuide2}</span>
                 </li>
                 <li>
                   <span>
-                    Take turns explaining your side. Try “Where do we disagree?”
-                  </span>
-                </li>
-                <li>
-                  <span>
-                    Say “We both agree on…” with the topic and value. Check the
-                    draft and tap <strong>{t.apply}</strong>.
+                    {d.medGuide3Before} <strong>{t.apply}</strong>{" "}
+                    {d.medGuide3After}
                   </span>
                 </li>
               </ol>
@@ -349,28 +351,30 @@ export function MediatorPanel({
           )}
           {pending.length > 0 && (
             <div className="med-drafts" aria-live="polite">
-              {pending.map((d) => {
-                const i = rows.indexOf(d.row);
+              {pending.map((dItem) => {
+                const i = rows.indexOf(dItem.row);
                 return (
                   <div className="med-draft" key={i}>
-                    <small>Spoken draft · {d.row.topic}</small>
-                    <strong>{d.value}</strong>
+                    <small>
+                      {d.medSpokenDraft} · {dItem.row.topic}
+                    </small>
+                    <strong>{dItem.value}</strong>
                     <div>
                       <button
                         type="button"
                         className="text-action"
                         onClick={() =>
-                          setDrafts((old) => old.filter((x) => x !== d))
+                          setDrafts((old) => old.filter((x) => x !== dItem))
                         }
                       >
-                        Dismiss
+                        {d.medDismiss}
                       </button>
                       <button
                         type="button"
                         className="btn btn--primary"
                         onClick={() => {
-                          onApply(i, d.value);
-                          setDrafts((old) => old.filter((x) => x !== d));
+                          onApply(i, dItem.value);
+                          setDrafts((old) => old.filter((x) => x !== dItem));
                         }}
                       >
                         <Check size={15} />
@@ -383,9 +387,9 @@ export function MediatorPanel({
             </div>
           )}
           <div className="med-section">
-            <strong>Issues</strong>
+            <strong>{d.medIssues}</strong>
             <span aria-live="polite">
-              {remaining ? remaining + " open" : "All resolved"}
+              {remaining ? g.openCount(remaining) : d.medAllResolved}
             </span>
           </div>
           <div className="med-list">
@@ -423,18 +427,18 @@ export function MediatorPanel({
           {lines.length > 0 && (
             <>
               <div className="med-section">
-                <strong>Transcript</strong>
+                <strong>{d.medTranscript}</strong>
               </div>
               <div
                 className="mediator-log"
                 role="log"
-                aria-label="Call transcript"
+                aria-label={d.medCallTranscriptAria}
                 ref={log}
                 tabIndex={0}
               >
                 {lines.map((line, i) => (
                   <p key={i} data-speaker={line.user ? "user" : "bot"}>
-                    <strong>{line.user ? "You" : t.aiMediator}</strong>{" "}
+                    <strong>{line.user ? d.medYouSpeaker : t.aiMediator}</strong>{" "}
                     {line.text}
                   </p>
                 ))}
@@ -445,35 +449,35 @@ export function MediatorPanel({
         <div className="med-actions">
           <span role="status">
             {checking === "pending" ? (
-              "Checking for decisions…"
+              d.medCheckingDecisions
             ) : checking === "error" ? (
-              "Draft unavailable. Enter the wording manually."
+              d.medDraftUnavailable
             ) : pending.length ? (
               <button
                 type="button"
                 className="text-action"
                 onClick={(e) =>
                   e.currentTarget
-                    .closest("aside")
+                    .closest("dialog")
                     ?.querySelector(".med-draft")
                     ?.scrollIntoView({ block: "nearest" })
                 }
               >
-                Review spoken draft
+                {d.medReviewSpokenDraft}
               </button>
             ) : active ? (
-              "Keep editing during the call. Only you can apply changes."
+              d.medKeepEditing
             ) : recording ? (
-              "Finish dictating before calling."
+              d.medFinishDictating
             ) : !remaining ? (
-              "Review the wording together before confirming."
+              d.medReviewBeforeConfirm
             ) : (
-              "Sarvam receives your mic audio and open issues. Speech is checked for drafts."
+              d.medSarvamDisclosure
             )}
           </span>
           {(active || remaining > 0) && action}
         </div>
       </div>
-    </aside>
+    </dialog>
   );
 }

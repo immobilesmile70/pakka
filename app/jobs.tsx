@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Upload } from "lucide-react";
 import { message, post } from "./controls";
 import { languages, type Language } from "../lib/languages";
+import { UI } from "../lib/ui";
+import { dialogUI } from "../lib/dialog-ui";
 
 type Update = {
   status: string;
@@ -14,7 +16,8 @@ type Update = {
   error?: string;
 };
 
-export function useJob(path: string) {
+export function useJob(path: string, siteLanguage: Language = "en") {
+  const d = dialogUI[siteLanguage];
   const [key, setKey] = useState("");
   const [result, setResult] = useState<Update>();
   const [error, setError] = useState("");
@@ -33,7 +36,7 @@ export function useJob(path: string) {
     setBusy(true);
     try {
       const r = await (await post(path, data)).json();
-      if (!r.ticket) throw new Error("Missing job reference.");
+      if (!r.ticket) throw new Error(d.missingJobRef);
       setResult({ status: r.status });
       setKey(r.ticket);
     } catch (e) {
@@ -60,7 +63,7 @@ export function useJob(path: string) {
           return;
         }
         if (++tries > 90)
-          throw new Error("Still processing. Check again shortly.");
+          throw new Error(d.stillProcessing);
         timer = window.setTimeout(poll, 4000);
       } catch (e) {
         if (!ctrl.signal.aborted) {
@@ -82,7 +85,7 @@ export function useJob(path: string) {
         <p className="job-progress">
           <LoaderCircle className="spin" size={15} strokeWidth={1.8} />
           <span>
-            {result?.status?.replaceAll("_", " ") || "Uploading"}
+            {result?.status?.replaceAll("_", " ") || d.uploadingStatus}
             {result?.progress ? ` · ${result.progress}` : "…"}
           </span>
         </p>
@@ -102,7 +105,7 @@ export function useJob(path: string) {
             retry((n) => n + 1);
           }}
         >
-          Check again
+          {d.checkAgain}
         </button>
       )}
     </div>
@@ -113,15 +116,20 @@ export function useJob(path: string) {
 
 export function EvidencePanel({
   language,
+  siteLanguage,
   onAdd,
   onClose,
 }: {
   language: Language;
+  siteLanguage?: Language;
   onAdd: (value: string) => void;
   onClose: () => void;
 }) {
+  const uiLang = siteLanguage ?? language;
+  const t = UI[uiLang];
+  const d = dialogUI[uiLang];
   const [file, setFile] = useState<File>();
-  const { busy, start, result, indicator, clear } = useJob("document");
+  const { busy, start, result, indicator, clear } = useJob("document", uiLang);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
   const dismiss = () => {
@@ -133,18 +141,18 @@ export function EvidencePanel({
   return (
     <div className="evidence-panel">
       <p className="sheet-copy">
-        Upload a quotation or written agreement (PDF, JPG, or PNG up to 4 MB).
-        Reading in <strong lang={language}>{languages[language]}</strong>.
-        Change language on the capture screen if needed.
+        {d.evidenceIntroBefore}{" "}
+        <strong lang={language}>{languages[language]}</strong>.{" "}
+        {d.evidenceIntroAfter}
       </p>
 
       {!result?.text && (
         <div className="file-drop">
           <label className="file-label">
             <Upload size={18} strokeWidth={1.7} />
-            <span>{file ? file.name : "Choose PDF, JPG, or PNG"}</span>
+            <span>{file ? file.name : d.chooseDocFile}</span>
             <input
-              aria-label="Document file"
+              aria-label={d.documentFileLabel}
               type="file"
               disabled={busy}
               accept="application/pdf,image/jpeg,image/png"
@@ -153,7 +161,7 @@ export function EvidencePanel({
           </label>
           <div className="sheet-actions">
             <button type="button" className="btn btn--quiet" onClick={dismiss}>
-              {busy ? "Stop checking" : "Cancel"}
+              {busy ? d.stopChecking : t.cancel}
             </button>
             <button
               type="button"
@@ -168,7 +176,7 @@ export function EvidencePanel({
                 }
               }}
             >
-              Read document
+              {d.readDocument}
             </button>
           </div>
         </div>
@@ -179,34 +187,32 @@ export function EvidencePanel({
       {result?.text && (
         <div className="evidence-review">
           <p className="sheet-note">
-            {result.status === "partially_completed"
-              ? "Some pages failed. "
-              : ""}
-            {result.truncated ? "Showing the first 30,000 characters. " : ""}
-            Review and fix any OCR mistakes before adding this to your side.
+            {result.status === "partially_completed" ? d.somePagesFailed : ""}
+            {result.truncated ? d.truncatedChars : ""}
+            {d.reviewOcrMistakes}
           </p>
           <textarea
             className="transcript-area transcript-area--sheet"
             defaultValue={result.text}
             ref={textRef}
-            aria-label="Document text"
+            aria-label={d.documentTextLabel}
             rows={7}
           />
           <div className="sheet-actions">
             <button type="button" className="btn btn--quiet" onClick={dismiss}>
-              Discard
+              {d.discard}
             </button>
             <button
               type="button"
               className="btn btn--primary"
               onClick={() => {
                 if (textRef.current?.value.trim()) {
-                  onAdd("Document evidence:\n" + textRef.current.value.trim());
+                  onAdd(d.docEvidencePrefix + "\n" + textRef.current.value.trim());
                   dismiss();
                 }
               }}
             >
-              Add evidence
+              {d.addEvidence}
             </button>
           </div>
         </div>

@@ -1,4 +1,6 @@
 "use client";
+import {guideUI} from "../../lib/guide-ui";
+import {dialogUI} from "../../lib/dialog-ui";
 
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
@@ -32,6 +34,7 @@ const ease = [0.22, 1, 0.36, 1] as const;
 
 export function AgreementStage({
   rows,
+  snapshot,
   language,
   languagesBySide,
   checked,
@@ -51,6 +54,7 @@ export function AgreementStage({
   onOpenDub,
 }: {
   rows: Row[];
+  snapshot?:boolean;
   language: Language;
   languagesBySide: { a: Language; b: Language };
   checked: { a: boolean; b: boolean };
@@ -69,6 +73,7 @@ export function AgreementStage({
   onOpenListen: () => void;
   onOpenDub: () => void;
 }) {
+  const d = dialogUI[language];
   const [copied, setCopied] = useState(false);
   const [page, setPage] = useState(0);
   const [compact, setCompact] = useState(false);
@@ -125,7 +130,7 @@ export function AgreementStage({
       ? `${tx.blindRoomBadge}${roomId ? ` · ${roomId}` : ""}`
       : mode === "blind-room-sealed"
         ? `${tx.sealedLinkBadge}${roomId ? ` · ${roomId}` : ""}`
-        : tx.demoModeBadge;
+        : !snapshot?guideUI[language].person:tx.demoModeBadge;
 
   async function copySummary() {
     try {
@@ -181,14 +186,14 @@ export function AgreementStage({
         </motion.h1>
         <p className="stage-sub">
           {complete
-            ? `${t.pakkaSub}${confirmedAt ? ` · ${formatReceiptTimestamp(confirmedAt)}` : ""}`
+            ? `${myRole ? t.participantA+" + "+t.participantB+" · "+t.stepConfirmed : t.pakkaSub}${confirmedAt ? ` · ${formatReceiptTimestamp(confirmedAt)}` : ""}`
             : t.confirmSub}
         </p>
       </div>
 
-      <section className="record-sheet" aria-label="Shared wording">
+      <section className="record-sheet" aria-label={d.sharedWordingLabel}>
         <div className="print-receipt-header" aria-hidden="true">
-          <strong>PAKKA? Agreement Record</strong>
+          <strong>{d.agreementRecordTitle}</strong>
           <span>
             {tx.receiptId}: {receiptId} · {tx.version}: v{version} · {modeBadge}
           </span>
@@ -217,11 +222,11 @@ export function AgreementStage({
         </div>
 
         {totalPages > 1 && (
-          <div className="pager no-print" aria-label="Agreement pages">
+          <div className="pager no-print" aria-label={d.agreementPages}>
             <button
               type="button"
               className="icon-btn"
-              aria-label="Previous terms"
+              aria-label={d.previousTerms}
               disabled={safePage === 0}
               onClick={() => setPage((p) => Math.max(0, p - 1))}
             >
@@ -233,7 +238,7 @@ export function AgreementStage({
             <button
               type="button"
               className="icon-btn"
-              aria-label="Next terms"
+              aria-label={d.nextTerms}
               disabled={safePage >= totalPages - 1}
               onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
             >
@@ -244,17 +249,17 @@ export function AgreementStage({
 
         <div className="print-receipt-footer" aria-hidden="true">
           <p>
-            <strong>Participant A:</strong>{" "}
+            <strong>{t.participantA}:</strong>{" "}
             {checked.a
-              ? `Confirmed${confirmationTimes?.a ? ` at ${formatReceiptTimestamp(confirmationTimes.a)}` : ""}`
-              : "Pending"}{" "}
+              ? `${d.confirmedStatus}${confirmationTimes?.a ? ` · ${formatReceiptTimestamp(confirmationTimes.a)}` : ""}`
+              : d.pendingStatus}{" "}
             ({languages[languagesBySide.a]})
           </p>
           <p>
-            <strong>Participant B:</strong>{" "}
+            <strong>{t.participantB}:</strong>{" "}
             {checked.b
-              ? `Confirmed${confirmationTimes?.b ? ` at ${formatReceiptTimestamp(confirmationTimes.b)}` : ""}`
-              : "Pending"}{" "}
+              ? `${d.confirmedStatus}${confirmationTimes?.b ? ` · ${formatReceiptTimestamp(confirmationTimes.b)}` : ""}`
+              : d.pendingStatus}{" "}
             ({languages[languagesBySide.b]})
           </p>
           {history && history.length > 0 && (
@@ -286,6 +291,7 @@ export function AgreementStage({
                 key={`${s}-${languagesBySide[s]}`}
                 text={text}
                 initial={languagesBySide[s]}
+                siteLanguage={language}
                 title={s === "a" ? t.participantA : t.participantB}
                 compact
               />
@@ -313,13 +319,13 @@ export function AgreementStage({
               <span className="confirm-text">
                 <strong>
                   {side === "a" ? t.participantA : t.participantB}
-                  {myRole === side ? " (you)" : ""}
+                  {myRole === side ? d.youSuffix : ""}
                 </strong>
                 <small>
                   {lockedByRole
                     ? checked[side]
-                      ? `Confirmed v${version}`
-                      : `Waiting for confirmation of v${version}`
+                      ? d.confirmedVersion(version)
+                      : d.waitingConfirmVersion(version)
                     : `${t.iAgree} (v${version})`}
                 </small>
               </span>

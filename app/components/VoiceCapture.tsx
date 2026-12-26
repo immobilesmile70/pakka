@@ -15,6 +15,8 @@ import { message, post } from "../controls";
 import { Sheet } from "./Sheet";
 import type { Language } from "../../lib/languages";
 import type { UIStrings } from "../../lib/ui";
+import { dialogUI } from "../../lib/dialog-ui";
+import { guideUI } from "../../lib/guide-ui";
 
 const BAR_COUNT = 24;
 
@@ -23,8 +25,9 @@ function formatTime(sec: number) {
   return `0:${String(s).padStart(2, "0")}`;
 }
 
-function useRecorderCore({
+export function useRecorderCore({
   language,
+  siteLanguage,
   dictate,
   onText,
   onRecordingChange,
@@ -33,6 +36,7 @@ function useRecorderCore({
   onPreview,
 }: {
   language: Language;
+  siteLanguage?: Language;
   dictate: boolean;
   onText: (text: string) => void;
   onRecordingChange?: (recording: boolean) => void;
@@ -40,6 +44,7 @@ function useRecorderCore({
   barsRef?: React.RefObject<(HTMLSpanElement | null)[]>;
   onPreview?: (text: string) => void;
 }) {
+  const d = dialogUI[siteLanguage ?? language];
   const [state, setState] = useState<"ready" | "starting" | "recording" | "loading">("ready");
   const [error, setError] = useState("");
   const [elapsed, setElapsed] = useState(0);
@@ -141,8 +146,7 @@ function useRecorderCore({
       if (!liveRef.current) return;
       if (dictate && onPreview) {
         onPreview(result.text);
-        if (result.degraded)
-          setError("Dictate returned the raw transcript. Check it carefully.");
+        if (result.degraded) setError(d.dictateRawWarning);
       } else {
         onText(result.text);
       }
@@ -196,11 +200,11 @@ function useRecorderCore({
         stopMeter();
         releaseStream();
         clearInterval(tickRef.current);
-        onRecordingChange?.(false);
+        if(liveRef.current) onRecordingChange?.(false);
         const type = (rec.mimeType || "audio/webm").split(";")[0];
         if (liveRef.current) {
           if (!audio.length) {
-            setError("No audio was captured. Try speaking again.");
+            setError(d.noAudioCaptured);
             setState("ready");
             return;
           }
@@ -232,27 +236,35 @@ function useRecorderCore({
 
 export function VoiceCapture({
   language,
+  siteLanguage,
   side,
   t,
   onText,
   onRecordingChange,
   amplitudeRef,
   onOpenDocument,
+  simple=false,
 }: {
   language: Language;
+  siteLanguage?: Language;
   side: "a" | "b";
   t: UIStrings;
   onText: (text: string) => void;
   onRecordingChange: (recording: boolean) => void;
   amplitudeRef: React.RefObject<number>;
   onOpenDocument: () => void;
+  simple?:boolean;
 }) {
+  const uiLang = siteLanguage ?? language;
+  const d = dialogUI[uiLang];
+  const g = guideUI[uiLang];
   const barsRef = useRef<(HTMLSpanElement | null)[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const { state, error, setError, elapsed, maxSeconds, toggle, send } =
     useRecorderCore({
       language,
+      siteLanguage: uiLang,
       dictate: false,
       onText,
       onRecordingChange,
@@ -284,12 +296,12 @@ export function VoiceCapture({
             className={`mic-btn mic-btn--${side} ${isRecording ? "is-recording" : ""}`}
             aria-label={
               isRecording
-                ? "Stop recording"
+                ? g.stopRecordingLabel
                 : state === "loading"
-                  ? "Transcribing recording"
+                  ? d.transcribingRecording
                   : state === "starting"
-                    ? "Starting microphone"
-                    : "Record"
+                    ? d.startingMic
+                    : g.recordLabel
             }
             aria-pressed={isRecording}
             disabled={isBusy}
@@ -332,7 +344,7 @@ export function VoiceCapture({
         </div>
       </div>
 
-      <div className="capture-secondary">
+      {!simple&&<div className="capture-secondary">
         <input
           hidden
           ref={fileRef}
@@ -362,10 +374,8 @@ export function VoiceCapture({
         >
           {t.document}
         </button>
-      </div>
-      <p className="capture-disclosure">
-        Audio is sent to Sarvam only when you tap record or confirm a file upload.
-      </p>
+      </div>}
+      <p className="capture-disclosure">{d.audioDisclosureShort}</p>
 
       {error && (
         <div className="inline-error" role="alert">
@@ -387,20 +397,18 @@ export function VoiceCapture({
       <Sheet
         open={!!pendingFile}
         onClose={() => setPendingFile(null)}
-        title="Transcribe this recording?"
+        title={d.transcribeTitle}
         subtitle={pendingFile ? pendingFile.name : undefined}
+        closeLabel={t.close}
       >
-        <p className="sheet-copy">
-          Confirm you have permission to send this audio clip to Sarvam for
-          transcription. Clips must be under 4 MB.
-        </p>
+        <p className="sheet-copy">{d.transcribeCopy}</p>
         <div className="sheet-actions">
           <button
             type="button"
             className="btn btn--quiet"
             onClick={() => setPendingFile(null)}
           >
-            Cancel
+            {t.cancel}
           </button>
           <button
             type="button"
@@ -411,7 +419,7 @@ export function VoiceCapture({
               if (file) void send(file);
             }}
           >
-            Transcribe clip
+            {d.transcribeClip}
           </button>
         </div>
       </Sheet>
@@ -421,21 +429,27 @@ export function VoiceCapture({
 
 export function DictateControl({
   language,
+  siteLanguage,
   t,
   onApply,
   onRecordingChange,
   amplitudeRef,
 }: {
   language: Language;
+  siteLanguage?: Language;
   t: UIStrings;
   onApply: (text: string) => void;
   onRecordingChange?: (recording: boolean) => void;
   amplitudeRef?: React.RefObject<number>;
 }) {
+  const uiLang = siteLanguage ?? language;
+  const d = dialogUI[uiLang];
+  const g = guideUI[uiLang];
   const [draft, setDraft] = useState("");
   const { state, error, setError, elapsed, maxSeconds, toggle } =
     useRecorderCore({
       language,
+      siteLanguage: uiLang,
       dictate: true,
       onText: onApply,
       onRecordingChange,
@@ -452,6 +466,7 @@ export function DictateControl({
         <button
           type="button"
           className={`btn btn--chip ${isRecording ? "is-recording" : ""}`}
+          aria-label={isRecording ? g.stopRecordingLabel : undefined}
           disabled={isBusy || !!draft}
           onClick={toggle}
         >
@@ -475,7 +490,7 @@ export function DictateControl({
       {draft && (
         <div className="dictate-preview">
           <input
-            aria-label="Spoken correction"
+            aria-label={d.spokenCorrectionLabel}
             className="text-input"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
@@ -496,7 +511,7 @@ export function DictateControl({
             <button
               type="button"
               className="icon-btn"
-              aria-label="Cancel correction"
+              aria-label={d.cancelCorrection}
               onClick={() => {
                 setDraft("");
                 setError("");

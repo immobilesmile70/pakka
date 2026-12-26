@@ -18,7 +18,7 @@ import {
   persistentRoomMode,
   roomStoreDelete,
   roomStoreGet,
-  roomStoreSet,
+  compareAndSetRoom,
 } from "./room-store";
 
 export type Role = "a" | "b";
@@ -30,7 +30,11 @@ export type LockedSubmission = {
   lockedAt: string;
 };
 
+import type { Proposal } from "./resolution";
+
 export type RoomState = {
+  revision?: number;
+  proposal?: Proposal | null;
   id: string;
   label: string;
   createdAt: string;
@@ -54,15 +58,16 @@ const roomIdRe = /^[A-Z0-9]{6,12}$/;
 
 function roomKey(): Buffer {
   const base =
-    process.env.PAKKA_ROOM_SECRET?.trim() ||
-    process.env.SARVAM_API_KEY?.trim();
+    process.env.PAKKA_ROOM_SECRET?.trim() || process.env.SARVAM_API_KEY?.trim();
   if (!base)
     throw new Problem("Room encryption is not configured on this server.", 503);
   return createHmac("sha256", base).update("pakka:room-enc:v1").digest();
 }
 
 function hashToken(token: string): string {
-  return createHash("sha256").update("pakka:tok:" + token).digest("hex");
+  return createHash("sha256")
+    .update("pakka:tok:" + token)
+    .digest("hex");
 }
 
 function safeEqualHex(a: string, b: string): boolean {
@@ -113,7 +118,9 @@ export function sealEnvelope(
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(`pakka:${purpose}:${roomId}`));
-  const compressed = deflateRawSync(Buffer.from(JSON.stringify(payload), "utf8"));
+  const compressed = deflateRawSync(
+    Buffer.from(JSON.stringify(payload), "utf8"),
+  );
   const encrypted = Buffer.concat([cipher.update(compressed), cipher.final()]);
   const tag = cipher.getAuthTag();
   return [
@@ -177,7 +184,10 @@ export function initialRowsFromComparison(comparison: Comparison): Row[] {
   }));
 }
 
-export function requireAuthRole(room: RoomState, reqToken: string | null): Role {
+export function requireAuthRole(
+  room: RoomState,
+  reqToken: string | null,
+): Role {
   if (!reqToken || reqToken.length < 12)
     throw new Problem("Room access token required.", 401);
   const h = hashToken(reqToken);
@@ -199,6 +209,8 @@ export function serializeRoomForRole(room: RoomState, role: Role) {
     id: room.id,
     label: room.label,
     role,
+    revision: room.revision ?? 0,
+    proposal: bothLocked ? (room.proposal ?? null) : null,
     createdAt: room.createdAt,
     version: room.version,
     phase: room.phase,
@@ -226,15 +238,29 @@ export function serializeRoomForRole(room: RoomState, role: Role) {
   };
 }
 
+export class RoomChanged extends Problem {
+  constructor() {
+    super("The room changed. Review the latest version and retry.", 409);
+  }
+}
+
+const loaded = new WeakMap<RoomState, string>();
+
 export async function loadRoom(id: string): Promise<RoomState> {
   const roomId = validateRoomId(id);
   const raw = await roomStoreGet(roomId);
   if (!raw) throw new Problem("Room not found or expired.", 404);
-  return JSON.parse(raw) as RoomState;
+  const room = JSON.parse(raw) as RoomState;
+  loaded.set(room, raw);
+  return room;
 }
 
 export async function saveRoom(room: RoomState): Promise<void> {
-  await roomStoreSet(room.id, JSON.stringify(room));
+  room.revision = (room.revision ?? 0) + 1;
+  const raw = JSON.stringify(room);
+  if (!(await compareAndSetRoom(room.id, loaded.get(room) ?? null, raw)))
+    throw new RoomChanged();
+  loaded.set(room, raw);
 }
 
 export async function createLiveRoom(label: string) {

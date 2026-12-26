@@ -5,6 +5,7 @@ import { ListChecks, LoaderCircle } from "lucide-react";
 import type { Language } from "../../lib/languages";
 import type { Row } from "../../lib/summary";
 import type { UIStrings } from "../../lib/ui";
+import { dialogUI } from "../../lib/dialog-ui";
 import type { createChecklist } from "../../lib/cowork";
 import { post } from "../controls";
 import { Sheet } from "./Sheet";
@@ -57,7 +58,8 @@ export function CoworkChecklist({
         open={open}
         onClose={() => setOpen(false)}
         title={t.checklist}
-        subtitle="Sarvam Cowork"
+        subtitle={dialogUI[language].coworkSubtitle}
+        closeLabel={t.close}
       >
         {state === "ready" ? (
           <>

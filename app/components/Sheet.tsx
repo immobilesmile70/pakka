@@ -10,6 +10,7 @@ export function Sheet({
   subtitle,
   children,
   wide = false,
+  closeLabel = "Close",
 }: {
   open: boolean;
   onClose: () => void;
@@ -17,6 +18,7 @@ export function Sheet({
   subtitle?: string;
   children: React.ReactNode;
   wide?: boolean;
+  closeLabel?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const headingId = useId();
@@ -54,7 +56,7 @@ export function Sheet({
             <button
               type="button"
               className="icon-btn"
-              aria-label="Close"
+              aria-label={closeLabel}
               onClick={onClose}
             >
               <X size={18} strokeWidth={1.8} />

@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  openSync,
+  closeSync,
+  unlinkSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 import { Problem } from "./api";
 
@@ -71,8 +80,7 @@ function writeLocalStore(data: Record<string, StoredRecord>) {
 
 async function redisCmd(args: (string | number)[]) {
   const cfg = redisConfig();
-  if (!cfg)
-    throw new Problem("Shared room storage is not configured.", 503);
+  if (!cfg) throw new Problem("Shared room storage is not configured.", 503);
   const res = await fetch(cfg.url, {
     method: "POST",
     headers: {
@@ -121,12 +129,60 @@ export async function roomStoreSet(
     return;
   }
   if (mode === "file") {
-    const store = readLocalStore();
-    store[key] = { value, expiresAt: Date.now() + ttlSeconds * 1000 };
-    writeLocalStore(store);
+    withLocalLock(() => {
+      const store = readLocalStore();
+      store[key] = { value, expiresAt: Date.now() + ttlSeconds * 1000 };
+      writeLocalStore(store);
+    });
     return;
   }
   throw new Error("Persistent room storage is not configured");
+}
+
+// Never overwrite a competing mutation, even if both requests saw the same version.
+export async function compareAndSetRoom(
+  key: string,
+  previous: string | null,
+  value: string,
+) {
+  if (persistentRoomMode() === "redis") {
+    const result = await redisCmd([
+      "EVAL",
+      "if (redis.call('GET',KEYS[1]) or '') ~= ARGV[1] then return 0 end redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]) return 1",
+      1,
+      "pakka:room:" + key,
+      previous ?? "",
+      value,
+      ROOM_TTL_SECONDS,
+    ]);
+    return result === 1;
+  }
+  if (persistentRoomMode() !== "file")
+    throw new Problem("Room storage unavailable.", 503);
+  return withLocalLock(() => {
+    const store = readLocalStore();
+    if ((store[key]?.value ?? null) !== previous) return false;
+    store[key] = { value, expiresAt: Date.now() + ROOM_TTL_SECONDS * 1000 };
+    writeLocalStore(store);
+    return true;
+  });
+}
+
+function withLocalLock<T>(operation: () => T): T {
+  const path = localStorePath() + ".lock";
+  mkdirSync(dirname(path), { recursive: true });
+  let fd;
+  try {
+    fd = openSync(path, "wx");
+  } catch {
+    throw new Problem("Room storage is busy. Please retry.", 409);
+  }
+  try {
+    return operation();
+  } finally {
+    closeSync(fd);
+    unlinkSync(path);
+  }
 }
 
 export async function roomStoreDelete(key: string): Promise<void> {
@@ -136,8 +192,10 @@ export async function roomStoreDelete(key: string): Promise<void> {
     return;
   }
   if (mode === "file") {
-    const store = readLocalStore();
-    delete store[key];
-    writeLocalStore(store);
+    withLocalLock(() => {
+      const store = readLocalStore();
+      delete store[key];
+      writeLocalStore(store);
+    });
   }
 }

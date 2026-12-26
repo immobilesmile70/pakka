@@ -9,6 +9,8 @@ export function StageHeader({
   language,
   onLanguageChange,
   languageLabel = "Site language",
+  homeAria = "PAKKA? home",
+  stepAria,
   showLanguage = true,
   stepLabel,
   stepIndex,
@@ -19,6 +21,8 @@ export function StageHeader({
   language: Language;
   onLanguageChange: (lang: Language) => void;
   languageLabel?: string;
+  homeAria?: string;
+  stepAria?: (idx: number, total: number, label: string) => string;
   showLanguage?: boolean;
   stepLabel?: string;
   stepIndex?: number;
@@ -32,7 +36,7 @@ export function StageHeader({
           type="button"
           className="wordmark"
           onClick={onHome}
-          aria-label="PAKKA? home"
+          aria-label={homeAria}
         >
           PAKKA<span className="wordmark-q">?</span>
         </button>
@@ -43,7 +47,14 @@ export function StageHeader({
       )}
 
       {stepLabel && typeof stepIndex === "number" && typeof stepTotal === "number" ? (
-        <div className="stage-indicator" aria-label={`${stepIndex + 1} / ${stepTotal}: ${stepLabel}`}>
+        <div
+          className="stage-indicator"
+          aria-label={
+            stepAria
+              ? stepAria(stepIndex + 1, stepTotal, stepLabel)
+              : `${stepIndex + 1} / ${stepTotal}: ${stepLabel}`
+          }
+        >
           <div className="stage-dots" aria-hidden="true">
             {Array.from({ length: stepTotal }, (_, i) => (
               <span

@@ -22,9 +22,11 @@ import {
   Volume2,
 } from "lucide-react";
 import type { Comparison } from "../../lib/compare";
+import type { Language } from "../../lib/languages";
 import type { Row } from "../../lib/summary";
 import type { UIStrings } from "../../lib/ui";
 import type { ExtraUI } from "../../lib/ui-extra";
+import { dialogUI } from "../../lib/dialog-ui";
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
@@ -72,6 +74,7 @@ export function CompareReveal({
   modeLabel,
   isSnapshot,
   snapshotDate,
+  siteLanguage = "en",
   t,
   tx,
   onBack,
@@ -91,6 +94,7 @@ export function CompareReveal({
   modeLabel?: string;
   isSnapshot?: boolean;
   snapshotDate?: string;
+  siteLanguage?: Language;
   t: UIStrings;
   tx: ExtraUI;
   onBack: () => void;
@@ -102,6 +106,7 @@ export function CompareReveal({
   onRerunLive?: () => void;
   onSelectIssue?: (index: number) => void;
 }) {
+  const d = dialogUI[siteLanguage];
   const [page, setPage] = useState(0);
   const [compact, setCompact] = useState(false);
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
@@ -182,10 +187,10 @@ export function CompareReveal({
             <span className="flag-pill flag-pill--warn" role="status">
               <AlertTriangle size={14} />
               {meta?.auditStatus === "unavailable" && meta?.prismStatus === "unavailable"
-                ? "Independent audit & Prism temporarily unavailable — review carefully."
+                ? d.auditUnavailableBoth
                 : meta?.auditStatus === "unavailable"
-                  ? "Independent audit unavailable — check originals directly."
-                  : "Prism semantic check unavailable — fallback rules applied."}
+                  ? d.auditUnavailable
+                  : d.prismUnavailable}
             </span>
           )}
           {openCount > 0 && onOpenMediator && (
@@ -324,7 +329,7 @@ export function CompareReveal({
                           <p className="insight-flag">
                             <AlertTriangle size={13} strokeWidth={2} />
                             <span>
-                              <strong>Independent audit ({row.reviewFlag.severity}):</strong>{" "}
+                              <strong>{d.independentAudit(row.reviewFlag.severity)}</strong>{" "}
                               {row.reviewFlag.detail}
                             </span>
                           </p>
@@ -348,7 +353,7 @@ export function CompareReveal({
                     </div>
                     <div className="row-insight-foot">
                       <span className="insight-source">
-                        Check: {row.decisionSource}
+                        {d.checkLabel(row.decisionSource)}
                         {row.confidence > 0
                           ? ` · ${Math.round(row.confidence * 100)}%`
                           : ""}
@@ -359,7 +364,7 @@ export function CompareReveal({
                           className="text-action"
                           onClick={() => onSelectIssue(absIndex)}
                         >
-                          {resolvedManually ? t.edit : "Resolve this term"}
+                          {resolvedManually ? t.edit : d.resolveThisTerm}
                           <ArrowRight size={13} />
                         </button>
                       )}
@@ -372,11 +377,11 @@ export function CompareReveal({
         </ul>
 
         {totalPages > 1 && (
-          <div className="pager" aria-label="Comparison pages">
+          <div className="pager" aria-label={d.comparisonPages}>
             <button
               type="button"
               className="icon-btn"
-              aria-label="Previous terms"
+              aria-label={d.previousTerms}
               disabled={safePage === 0}
               onClick={() => {
                 setExpandedIndex(null);
@@ -391,7 +396,7 @@ export function CompareReveal({
             <button
               type="button"
               className="icon-btn"
-              aria-label="Next terms"
+              aria-label={d.nextTerms}
               disabled={safePage >= totalPages - 1}
               onClick={() => {
                 setExpandedIndex(null);

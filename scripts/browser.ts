@@ -1,3 +1,4 @@
+import {classicExample,resolveTogether} from "./guided-flow";
 import { chromium, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
@@ -30,14 +31,19 @@ async function main() {
       await page.evaluate(() => document.body.scrollWidth),
     ).toBeLessThanOrEqual(390);
     await button("Try an example").click();
+    await expect(page.locator(".guide-kicker")).toContainText("Price & GST");
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.goto(url);
+    await classicExample(page);
     await page.getByRole("button", { name: "Participant B language" }).click();
     await page.getByRole("option", { name: "हिन्दी" }).click();
     await button("Continue to comparison").click();
-    await expect(button("Resolve differences")).toBeVisible({
+    await expect(button("All terms")).toBeVisible({
       timeout: 100000,
     });
     await page.setViewportSize({ width: 1280, height: 850 });
     await page.screenshot({ path: ".local/review.png", fullPage: true });
+    await button("All terms").click();
     await button("Listen").click();
     await page
       .getByRole("dialog")
@@ -51,29 +57,7 @@ async function main() {
     await page.getByRole("button", { name: "Close", exact: true }).click();
     await button("Resolve differences").click();
     await expect(page.locator(".stage--clarify")).toBeVisible();
-    for (let step = 0; step < 16; step++) {
-      if (
-        await page
-          .getByRole("heading", { name: "Confirm together" })
-          .isVisible()
-          .catch(() => false)
-      )
-        break;
-      const box = page.getByRole("textbox", { name: /Agreed/ });
-      if (await box.isVisible().catch(() => false)) {
-        if (!(await box.inputValue()))
-          await box.fill("INR 5000 including delivery");
-      }
-      const check = page.getByRole("checkbox");
-      if (await check.isVisible().catch(() => false))
-        await check.press("Space");
-      const nextBtn = page.getByRole("button", {
-        name: /^(Save & next|Review agreement)$/,
-      });
-      if (!(await nextBtn.isVisible().catch(() => false))) break;
-      await nextBtn.click();
-      await page.waitForTimeout(350);
-    }
+    await resolveTogether(page);
     await expect(
       page.getByRole("heading", { name: "Confirm together" }),
     ).toBeVisible({ timeout: 15000 });

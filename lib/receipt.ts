@@ -94,7 +94,7 @@ export function buildBilingualReceiptText({
       ? "Blind two-device room (live synced)"
       : mode === "blind-room-sealed"
         ? "Blind two-device room (encrypted sealed link)"
-        : "Single-device demo mode";
+        : "Single-device review";
   const lines = [
     `PAKKA? Agreement Record`,
     `Receipt ID: ${receiptId}`,

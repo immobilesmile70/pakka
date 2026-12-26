@@ -9,12 +9,17 @@ import {
 } from "../../lib/demo-scenarios";
 import { LanguagePicker } from "../controls";
 import type { Language } from "../../lib/languages";
+import { UI } from "../../lib/ui";
+import { EXTRA_UI } from "../../lib/ui-extra";
+import { dialogUI } from "../../lib/dialog-ui";
 
 export function DemoPicker({
+  siteLanguage = "en",
   onRunLive,
   onViewSnapshot,
   onClose,
 }: {
+  siteLanguage?: Language;
   onRunLive: (payload: {
     scenarioId: DemoScenarioId;
     a: { text: string; language: Language };
@@ -23,6 +28,9 @@ export function DemoPicker({
   onViewSnapshot: (scenario: DemoScenario) => void;
   onClose: () => void;
 }) {
+  const t = UI[siteLanguage];
+  const tx = EXTRA_UI[siteLanguage];
+  const d = dialogUI[siteLanguage];
   const [selectedId, setSelectedId] = useState<DemoScenarioId>("freelancer");
   const scenario =
     DEMO_SCENARIOS.find((s) => s.id === selectedId) ?? DEMO_SCENARIOS[0];
@@ -68,25 +76,28 @@ export function DemoPicker({
     <div className="demo-picker">
       <div className="demo-badge-row">
         <span className="mode-pill mode-pill--demo">
-          Single-device demo mode · No signup required
+          {d.demoBadgeLine}
         </span>
       </div>
 
-      <div className="demo-tabs" role="tablist" aria-label="Sample scenarios">
-        {DEMO_SCENARIOS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={item.id === selectedId}
-            className={`demo-tab ${item.id === selectedId ? "is-active" : ""}`}
-            onClick={() => setSelectedId(item.id)}
-          >
-            <span className="demo-tab-tag">{item.tag}</span>
-            <strong>{item.title}</strong>
-            <small>{item.summary}</small>
-          </button>
-        ))}
+      <div className="demo-tabs" role="tablist" aria-label={d.sampleScenarios}>
+        {DEMO_SCENARIOS.map((item) => {
+          const localized = d.scenarios[item.id];
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={item.id === selectedId}
+              className={`demo-tab ${item.id === selectedId ? "is-active" : ""}`}
+              onClick={() => setSelectedId(item.id)}
+            >
+              <span className="demo-tab-tag">{localized.tag}</span>
+              <strong>{localized.title}</strong>
+              <small>{localized.summary}</small>
+            </button>
+          );
+        })}
       </div>
 
       <div className="ready-pair demo-pair">
@@ -94,17 +105,17 @@ export function DemoPicker({
           <div key={side} className={`ready-card ready-card--${side}`}>
             <div className="ready-card-head">
               <span className={`side-tag side-tag--${side}`}>
-                Participant {side.toUpperCase()}
+                {side === "a" ? t.participantA : t.participantB}
               </span>
               <LanguagePicker
                 language={current[side].language}
                 change={(language) => updateSide(side, { language })}
-                label={`Demo Participant ${side.toUpperCase()} language`}
+                label={d.demoLangLabel(side === "a" ? "A" : "B")}
                 compact
               />
             </div>
             <textarea
-              aria-label={`Demo Participant ${side.toUpperCase()} input`}
+              aria-label={d.demoInputLabel(side === "a" ? "A" : "B")}
               className="ready-textarea demo-textarea"
               lang={current[side].language}
               maxLength={12000}
@@ -117,7 +128,7 @@ export function DemoPicker({
 
       <div className="demo-actions">
         <button type="button" className="btn btn--quiet" onClick={onClose}>
-          Cancel
+          {t.cancel}
         </button>
 
         <div className="demo-actions-right">
@@ -128,8 +139,8 @@ export function DemoPicker({
               onClick={() => onViewSnapshot(scenario)}
             >
               <Sparkles size={15} strokeWidth={1.9} />
-              Instant preview
-              <span className="micro-tag">cached</span>
+              {d.instantPreview}
+              <span className="micro-tag">{d.cachedTag}</span>
             </button>
           )}
           <button
@@ -145,7 +156,7 @@ export function DemoPicker({
             }
           >
             <Play size={15} strokeWidth={2} />
-            Run live AI
+            {tx.runLiveAi}
             <ArrowRight size={15} strokeWidth={2} />
           </button>
         </div>
@@ -153,9 +164,7 @@ export function DemoPicker({
 
       {scenario.snapshot && !isEdited && scenario.snapshotCapturedAt && (
         <p className="sheet-note demo-note">
-          <strong>Instant preview</strong> shows a genuine pre-captured Sarvam
-          output from {scenario.snapshotCapturedAt.slice(0, 10)}. Edit any line
-          above or press <strong>Run live AI</strong> to call the live pipeline.
+          {d.instantPreviewNote(scenario.snapshotCapturedAt.slice(0, 10))}
         </p>
       )}
     </div>
