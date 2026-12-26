@@ -2256,6 +2256,18 @@ export default function Workspace({ configured }: { configured: boolean }) {
                 live && roomRole ? roomRole : speaker,
               );
             }}
+            onDraft={(index, value, source) => {
+              if (!rows[index]) return;
+              setFocus(index);
+              setLocalDraft({
+                index,
+                value,
+                inReplyTo: counteringProposalId ?? null,
+                source,
+              });
+              setStage("clarify");
+              setDock("compact");
+            }}
             onSendProposal={
               live && roomRole
                 ? async (index, value, source) => {

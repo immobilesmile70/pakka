@@ -68,6 +68,7 @@ export function MediatorPanel({
   onActive,
   onSelect,
   onApply,
+  onDraft,
   onSendProposal,
   onAcceptProposal,
   onCounteroffer,
@@ -86,6 +87,7 @@ export function MediatorPanel({
   onActive: (active: boolean) => void;
   onSelect: (index: number) => void;
   onApply: (index: number, value: string) => void;
+  onDraft?: (index: number, value: string, source?: string) => void;
   onSendProposal?: (
     index: number,
     value: string,
@@ -130,6 +132,8 @@ export function MediatorPanel({
   const latest = useRef(rows);
   const latestDrafts = useRef(drafts);
   const latestContext = useRef(context);
+  const latestOnDraft = useRef(onDraft);
+  const latestOnSend = useRef(onSendProposal);
   const log = useRef<HTMLDivElement>(null);
   const panelScroll = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLButtonElement>(null);
@@ -145,6 +149,12 @@ export function MediatorPanel({
   useEffect(() => {
     latestContext.current = context;
   }, [context]);
+  useEffect(() => {
+    latestOnDraft.current = onDraft;
+  }, [onDraft]);
+  useEffect(() => {
+    latestOnSend.current = onSendProposal;
+  }, [onSendProposal]);
 
   useEffect(() => {
     if (drafts.length && panelScroll.current) panelScroll.current.scrollTop = 0;
@@ -204,6 +214,35 @@ export function MediatorPanel({
     const timer = setTimeout(async () => {
       setChecking("pending");
       try {
+        // If we are in an online room and a draft is already waiting on the main
+        // screen, a short explicit confirmation sends it automatically.
+        const activeDraft = latestDrafts.current[0];
+        const ctx = latestContext.current;
+        if (
+          isOnline &&
+          activeDraft &&
+          ctx.authorizedActions.includes("confirm_send_proposal") &&
+          speech.split(/\s+/).length <= 7 &&
+          /\b(yes|yeah|yep|send it|go ahead|looks good|confirm|correct|that works|okay send|ok send)\b/i.test(
+            speech,
+          ) &&
+          !/\b(no|not|don't|dont|wait|change|instead|cancel)\b/i.test(speech)
+        ) {
+          const outcome = await latestOnSend.current?.(
+            activeDraft.index,
+            activeDraft.value,
+            speech,
+          );
+          if (outcome?.ok) {
+            setDrafts([]);
+            end();
+            onActive(false);
+            setPhase("ended");
+            onDock("closed");
+          }
+          setChecking("ready");
+          return;
+        }
         const res = await post("mediation", { speech, open }, ctrl.signal);
         const {
           suggestions,
@@ -225,6 +264,15 @@ export function MediatorPanel({
               !next.some((n) => n.row === item.row),
           ),
         ]);
+        // Surface the extracted wording directly on the main screen so it is
+        // never buried inside a minimized/hidden mediator modal.
+        if (next.length > 0) {
+          latestOnDraft.current?.(
+            next[0].index,
+            next[0].value,
+            next[0].source,
+          );
+        }
         setChecking("ready");
       } catch {
         if (!ctrl.signal.aborted) setChecking("error");
@@ -279,6 +327,7 @@ export function MediatorPanel({
         { row: targetRow, index: rawIdx, value: wording, source: wording },
         ...old.filter((x) => x.row !== targetRow),
       ]);
+      latestOnDraft.current?.(rawIdx, wording, wording);
       return;
     }
 
