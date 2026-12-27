@@ -43,7 +43,7 @@ import { useRecorderCore } from "./VoiceCapture";
 import { Presence, type Moment } from "./Presence";
 import { Sheet } from "./Sheet";
 import { ReadoutPanel } from "./ReadoutPanel";
-import { message, post } from "../controls";
+import { deviceHeaders, message, post } from "../controls";
 
 const ease = [0.22, 1, 0.36, 1] as const;
 
@@ -76,6 +76,7 @@ type Props = {
   onDismissResolved: () => void;
   reconnecting: boolean;
   onRetrySync?: () => void;
+  onSyncRoom?: (room: unknown) => void;
   sendingProposal: boolean;
   acceptingProposal: boolean;
   onStateChange?: (state: MediationState) => void;
@@ -552,6 +553,7 @@ export function Guide(p: Props) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...deviceHeaders(),
           ...(room?.token ? { Authorization: "Bearer " + room.token } : {}),
         },
         body: JSON.stringify({
@@ -588,8 +590,14 @@ export function Guide(p: Props) {
       });
       const action = await response.json();
       if (request.signal.aborted) return;
-      if (!response.ok || !action.ok)
+      if (!response.ok || !action.ok) {
+        if (action.room) {
+          p.onSyncRoom?.(action.room);
+          onLocalDraftChange(null);
+          onCounteringChange(null);
+        }
         throw new Error(action.error || g.tryAgain);
+      }
       if (action.version !== version || !rows[action.index])
         throw new Error(g.reviewCurrentTerm);
 

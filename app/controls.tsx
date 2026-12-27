@@ -5,15 +5,33 @@ import { AnimatePresence, motion } from "motion/react";
 import { Check, ChevronDown, Languages } from "lucide-react";
 import { languages, languageIds, type Language } from "../lib/languages";
 
+const DEVICE_KEY = "pakka:device-id";
+
+export function deviceHeaders(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    let id = window.localStorage.getItem(DEVICE_KEY);
+    if (!id || !/^[a-zA-Z0-9_-]{8,80}$/.test(id)) {
+      id =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+      window.localStorage.setItem(DEVICE_KEY, id);
+    }
+    return { "X-Pakka-Device": id };
+  } catch {
+    return {};
+  }
+}
+
 export async function post(path: string, body: unknown, signal?: AbortSignal) {
   const response = await fetch("/api/" + path, {
     method: "POST",
-    ...(body instanceof FormData
-      ? { body }
-      : {
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }),
+    headers:
+      body instanceof FormData
+        ? deviceHeaders()
+        : { "Content-Type": "application/json", ...deviceHeaders() },
+    ...(body instanceof FormData ? { body } : { body: JSON.stringify(body) }),
     signal,
   });
   if (!response.ok)

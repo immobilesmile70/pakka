@@ -25,7 +25,7 @@ import { handoffUI } from "../lib/handoff-ui";
 import { dialogUI } from "../lib/dialog-ui";
 import { UI } from "../lib/ui";
 import { EXTRA_UI } from "../lib/ui-extra";
-import { LanguagePicker, message, post } from "./controls";
+import { LanguagePicker, deviceHeaders, message, post } from "./controls";
 import { Guide, type ResolvedBeat } from "./components/Guide";
 import { RoomAccount } from "./components/RoomAccount";
 import { Presence } from "./components/Presence";
@@ -573,7 +573,8 @@ export default function Workspace({ configured }: { configured: boolean }) {
     }
   }, [syncFromLiveRoom]);
 
-  // Poll live room when Participant A/B is inside a synced room, with offline/reconnect handling.
+  // Poll live room when Participant A/B is inside a synced room, with offline/reconnect
+  // and clean expired/deleted room handling so clients never spin forever.
   useEffect(() => {
     if (mode !== "blind-room-live" || !roomId || !roomToken) return;
     if (!["room-wait", "reveal", "clarify", "confirm"].includes(stage)) return;
@@ -585,11 +586,35 @@ export default function Workspace({ configured }: { configured: boolean }) {
       }
       try {
         const res = await fetch(`/api/rooms/${roomId}`, {
-          headers: { Authorization: `Bearer ${roomToken}` },
+          headers: {
+            Authorization: `Bearer ${roomToken}`,
+            ...deviceHeaders(),
+          },
           cache: "no-store",
           signal: AbortSignal.timeout(8000),
         });
         if (!active) return;
+        if (res.status === 404 || res.status === 401 || res.status === 403) {
+          // Room expired, deleted, or token revoked: stop polling cleanly!
+          active = false;
+          try {
+            window.sessionStorage.removeItem("pakka:room:" + roomId);
+          } catch {
+            // optional
+          }
+          setReconnecting(false);
+          setRoomToken("");
+          setError(
+            res.status === 404
+              ? "This room has expired or was deleted. Start a new room to continue."
+              : "Your access to this room is no longer valid. Reopen your room link or start a new room.",
+          );
+          return;
+        }
+        if (res.status === 429) {
+          // Back off quietly on rate limit without flashing a disconnect error.
+          return;
+        }
         if (!res.ok) throw new Error();
         const data: LiveRoomPayload = await res.json();
         if (!active) return;
@@ -689,6 +714,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
           headers: {
             "Content-Type": "application/json",
             Authorization: "Bearer " + roomToken,
+            ...deviceHeaders(),
           },
           body: JSON.stringify(bodyPayload),
           signal: AbortSignal.timeout(15000),
@@ -2228,6 +2254,9 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     onDismissResolved={clearResolvedBeat}
                     reconnecting={reconnecting}
                     onRetrySync={() => void refreshLiveRoom()}
+                    onSyncRoom={(roomPayload) =>
+                      syncFromLiveRoom(roomPayload as LiveRoomPayload)
+                    }
                     sendingProposal={sendingProposal}
                     acceptingProposal={acceptingProposal}
                     onStateChange={setMediationState}

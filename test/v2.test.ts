@@ -499,5 +499,10 @@ test("KV_REST_API_URL and KV_REST_API_TOKEN enable Upstash Redis room mode on Ve
     86400,
   ]);
   assert.deepEqual(calls[1].body, ["GET", "pakka:room:ABCD1234"]);
-  assert.deepEqual(calls[2].body, ["DEL", "pakka:room:ABCD1234"]);
+  assert.deepEqual(calls[2].body, [
+    "DEL",
+    "pakka:room:ABCD1234",
+    "pakka:lock:ABCD1234",
+    "pakka:cmp:ABCD1234",
+  ]);
 });

@@ -15,10 +15,16 @@ import type { Row } from "./summary";
 import type { ReceiptChange } from "./receipt";
 import { canAutoAccept } from "./summary";
 import {
+  cleanupStaleRooms,
+  compareAndSetRoom,
   persistentRoomMode,
+  ROOM_MAX_LIFETIME_MS,
+  ROOM_TTL_CONFIRMED_SECONDS,
+  ROOM_TTL_SECONDS,
+  ROOM_TTL_UNJOINED_SECONDS,
   roomStoreDelete,
   roomStoreGet,
-  compareAndSetRoom,
+  withRoomLock,
 } from "./room-store";
 
 export type Role = "a" | "b";
@@ -58,11 +64,25 @@ export type ProcessedMutation = {
   outcome: string;
 };
 
+export type ConflictNote = {
+  at: string;
+  competingBy: Role;
+  competingValue: string;
+  winnerBy: Role;
+  winnerValue: string;
+  index: number;
+  topic: string;
+  resolved: "converged" | "winner_kept";
+};
+
 export type RoomState = {
   revision?: number;
   proposal?: Proposal | null;
   lastEvent?: RoomEvent | null;
+  recentConflict?: ConflictNote | null;
   processedMutations?: ProcessedMutation[];
+  lastActivityAt?: string;
+  expiresAt?: string;
   id: string;
   label: string;
   createdAt: string;
@@ -242,6 +262,8 @@ export function serializeRoomForRole(room: RoomState, role: Role) {
       ? normalizeProposal(room.proposal, room.version)
       : null,
     lastEvent: bothLocked ? (room.lastEvent ?? null) : null,
+    recentConflict: bothLocked ? (room.recentConflict ?? null) : null,
+    expiresAt: room.expiresAt ?? null,
     createdAt: room.createdAt,
     version: room.version,
     phase: room.phase,
@@ -275,21 +297,85 @@ export class RoomChanged extends Problem {
   }
 }
 
+export function computeRoomTtlSeconds(room: RoomState, now = Date.now()): number {
+  const createdMs = Date.parse(room.createdAt);
+  const maxRemainingSec = Number.isFinite(createdMs)
+    ? Math.max(60, Math.floor((createdMs + ROOM_MAX_LIFETIME_MS - now) / 1000))
+    : ROOM_TTL_SECONDS;
+  const baseTtl =
+    !room.tokenHashB && room.phase === "collecting"
+      ? ROOM_TTL_UNJOINED_SECONDS
+      : room.phase === "confirmed"
+        ? ROOM_TTL_CONFIRMED_SECONDS
+        : ROOM_TTL_SECONDS;
+  return Math.min(baseTtl, maxRemainingSec);
+}
+
+export function isRoomExpired(room: RoomState, now = Date.now()): boolean {
+  const createdMs = Date.parse(room.createdAt);
+  const activeMs = room.lastActivityAt ? Date.parse(room.lastActivityAt) : createdMs;
+  const expiresMs = room.expiresAt ? Date.parse(room.expiresAt) : NaN;
+
+  if (Number.isFinite(expiresMs) && expiresMs <= now) return true;
+  if (Number.isFinite(createdMs) && now - createdMs >= ROOM_MAX_LIFETIME_MS)
+    return true;
+  if (
+    !room.tokenHashB &&
+    room.phase === "collecting" &&
+    Number.isFinite(activeMs) &&
+    now - activeMs >= ROOM_TTL_UNJOINED_SECONDS * 1000
+  ) {
+    return true;
+  }
+  if (
+    room.phase === "confirmed" &&
+    Number.isFinite(activeMs) &&
+    now - activeMs >= ROOM_TTL_CONFIRMED_SECONDS * 1000
+  ) {
+    return true;
+  }
+  return false;
+}
+
 const loaded = new WeakMap<RoomState, string>();
 
 export async function loadRoom(id: string): Promise<RoomState> {
   const roomId = validateRoomId(id);
   const raw = await roomStoreGet(roomId);
   if (!raw) throw new Problem("Room not found or expired.", 404);
-  const room = JSON.parse(raw) as RoomState;
+  let room: RoomState;
+  try {
+    room = JSON.parse(raw) as RoomState;
+  } catch {
+    await roomStoreDelete(roomId);
+    throw new Problem("Room data was corrupted and has been cleared.", 404);
+  }
+  if (isRoomExpired(room)) {
+    await roomStoreDelete(roomId);
+    throw new Problem("This room has expired and been cleaned up.", 404);
+  }
+  // Defensively clear corrupt out-of-bounds proposals on legacy/migrated rooms.
+  if (
+    room.proposal &&
+    (typeof room.proposal.index !== "number" ||
+      !room.rows[room.proposal.index])
+  ) {
+    room.proposal = null;
+  }
   loaded.set(room, raw);
   return room;
 }
 
 export async function saveRoom(room: RoomState): Promise<void> {
+  const now = Date.now();
+  const ttlSeconds = computeRoomTtlSeconds(room, now);
+  room.lastActivityAt = new Date(now).toISOString();
+  room.expiresAt = new Date(now + ttlSeconds * 1000).toISOString();
   room.revision = (room.revision ?? 0) + 1;
   const raw = JSON.stringify(room);
-  if (!(await compareAndSetRoom(room.id, loaded.get(room) ?? null, raw)))
+  if (
+    !(await compareAndSetRoom(room.id, loaded.get(room) ?? null, raw, ttlSeconds))
+  )
     throw new RoomChanged();
   loaded.set(room, raw);
 }
@@ -301,12 +387,17 @@ export async function createLiveRoom(label: string) {
       503,
     );
   }
+  // Best-effort rate-limited sweep of expired rooms without delaying creation.
+  void cleanupStaleRooms();
   const id = generateRoomId();
   const token = generateToken();
+  const nowIso = new Date().toISOString();
   const room: RoomState = {
     id,
     label: label.trim().slice(0, 120) || "Shared Agreement",
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso,
+    lastActivityAt: nowIso,
+    expiresAt: new Date(Date.now() + ROOM_TTL_UNJOINED_SECONDS * 1000).toISOString(),
     version: 1,
     phase: "collecting",
     tokenHashA: hashToken(token),
@@ -324,17 +415,20 @@ export async function createLiveRoom(label: string) {
 }
 
 export async function joinLiveRoom(id: string) {
-  const room = await loadRoom(id);
-  if (room.tokenHashB) {
-    throw new Problem(
-      "Participant B has already joined this room. Open it with Participant B's original link or start a new room.",
-      409,
-    );
-  }
-  const token = generateToken();
-  room.tokenHashB = hashToken(token);
-  await saveRoom(room);
-  return { room: serializeRoomForRole(room, "b"), token };
+  const roomId = validateRoomId(id);
+  return withRoomLock(roomId, async () => {
+    const room = await loadRoom(roomId);
+    if (room.tokenHashB) {
+      throw new Problem(
+        "Participant B has already joined this room. Open it with Participant B's original link or start a new room.",
+        409,
+      );
+    }
+    const token = generateToken();
+    room.tokenHashB = hashToken(token);
+    await saveRoom(room);
+    return { room: serializeRoomForRole(room, "b"), token };
+  });
 }
 
 export async function submitToLiveRoom(
@@ -342,27 +436,30 @@ export async function submitToLiveRoom(
   reqToken: string | null,
   submission: { text: string; language: Language; evidenceNote?: string },
 ) {
-  const room = await loadRoom(id);
-  const role = requireAuthRole(room, reqToken);
-  const existing = role === "a" ? room.submissionA : room.submissionB;
-  if (existing) {
-    throw new Problem(
-      "Your side is already locked and cannot be rewritten before reveal.",
-      409,
-    );
-  }
-  const locked: LockedSubmission = {
-    text: submission.text.trim(),
-    language: submission.language,
-    evidenceNote: submission.evidenceNote?.trim().slice(0, 240),
-    lockedAt: new Date().toISOString(),
-  };
-  if (role === "a") room.submissionA = locked;
-  else room.submissionB = locked;
+  const roomId = validateRoomId(id);
+  return withRoomLock(roomId, async () => {
+    const room = await loadRoom(roomId);
+    const role = requireAuthRole(room, reqToken);
+    const existing = role === "a" ? room.submissionA : room.submissionB;
+    if (existing) {
+      throw new Problem(
+        "Your side is already locked and cannot be rewritten before reveal.",
+        409,
+      );
+    }
+    const locked: LockedSubmission = {
+      text: submission.text.trim(),
+      language: submission.language,
+      evidenceNote: submission.evidenceNote?.trim().slice(0, 240),
+      lockedAt: new Date().toISOString(),
+    };
+    if (role === "a") room.submissionA = locked;
+    else room.submissionB = locked;
 
-  if (room.submissionA && room.submissionB) room.phase = "ready_to_compare";
-  await saveRoom(room);
-  return serializeRoomForRole(room, role);
+    if (room.submissionA && room.submissionB) room.phase = "ready_to_compare";
+    await saveRoom(room);
+    return serializeRoomForRole(room, role);
+  });
 }
 
 export async function removeLiveRoom(id: string, reqToken: string | null) {

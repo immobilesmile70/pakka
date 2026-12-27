@@ -1,5 +1,10 @@
 import { SarvamAIClient } from "sarvamai";
 import { z } from "zod";
+import {
+  checkRateLimit,
+  rateLimitHeaders,
+  type RateTier,
+} from "./rate-limit";
 
 export class Problem extends Error {
   constructor(
@@ -20,7 +25,6 @@ export function sarvam() {
   });
 }
 
-const traffic = new Map<string, { count: number; until: number }>();
 export function isSameOrigin(req: Request) {
   const origin = req.headers.get("origin");
   if (!origin || origin === "null") return false;
@@ -30,26 +34,48 @@ export function isSameOrigin(req: Request) {
     return false;
   }
 }
-function guard(req: Request, limit: number) {
+
+export type EndpointOptions = {
+  tier?: RateTier;
+  devicePerMin?: number;
+  ipPerMin?: number;
+  scopeKey?: string;
+};
+
+function resolveRateOptions(limitOrOpts: number | EndpointOptions) {
+  if (typeof limitOrOpts === "object") {
+    return {
+      tier: limitOrOpts.tier ?? "default",
+      devicePerMin: limitOrOpts.devicePerMin,
+      ipPerMin: limitOrOpts.ipPerMin,
+      scopeKey: limitOrOpts.scopeKey,
+    };
+  }
+  // Keep legacy numeric call sites generous for judges on shared NATs while
+  // still protecting costly routes from burst/hourly/daily draining.
+  const tier: RateTier =
+    limitOrOpts >= 100
+      ? "poll"
+      : limitOrOpts >= 35
+        ? "room"
+        : limitOrOpts <= 6
+          ? "media"
+          : "ai";
+  return {
+    tier,
+    devicePerMin: Math.max(limitOrOpts, tier === "media" ? 20 : 40),
+    ipPerMin: Math.max(limitOrOpts * 4, tier === "media" ? 80 : 160),
+    scopeKey: undefined,
+  };
+}
+
+function guardRequest(req: Request) {
   const sameOriginGet =
     req.method === "GET" && req.headers.get("sec-fetch-site") === "same-origin";
   if (!sameOriginGet && !isSameOrigin(req))
     throw new Problem("Use this feature from PAKKA.", 403);
   if (Number(req.headers.get("content-length")) > 4200000)
     throw new Problem("Files must be smaller than 4 MB.", 413);
-  const now = Date.now();
-  for (const [id, bucket] of traffic)
-    if (bucket.until <= now) traffic.delete(id);
-  const forwarded = req.headers.get("x-vercel-forwarded-for");
-  const ip =
-    (forwarded ? forwarded.split(",")[0]?.trim() : "") ||
-    req.headers.get("x-real-ip") ||
-    "local";
-  const id = ip + new URL(req.url).pathname;
-  const bucket = traffic.get(id) ?? { count: 0, until: now + 60000 };
-  traffic.set(id, bucket);
-  if (++bucket.count > limit)
-    throw new Problem("Please wait a minute and try again.", 429);
 }
 
 export function publicError(err: unknown) {
@@ -83,25 +109,45 @@ export function publicError(err: unknown) {
 
 export function endpoint(
   handler: (req: Request) => Promise<unknown>,
-  limit = 12,
+  limitOrOptions: number | EndpointOptions = 12,
 ) {
   return async (req: Request) => {
+    let rlHeaders: Record<string, string> = {};
     try {
-      guard(req, limit);
+      guardRequest(req);
+      const rl = await checkRateLimit(req, resolveRateOptions(limitOrOptions));
+      rlHeaders = rateLimitHeaders(rl);
+      if (!rl.allowed) {
+        return Response.json(
+          {
+            error:
+              rl.scope === "ip"
+                ? "Too many requests from this network. Please wait a moment and try again."
+                : "Too many requests from this device. Please wait a moment and try again.",
+          },
+          { status: 429, headers: { "Cache-Control": "no-store", ...rlHeaders } },
+        );
+      }
       const result = await handler(req);
-      if (result instanceof Response) return result;
+      if (result instanceof Response) {
+        for (const [k, v] of Object.entries(rlHeaders)) {
+          result.headers.set(k, v);
+        }
+        return result;
+      }
       return Response.json(result, {
-        headers: { "Cache-Control": "no-store" },
+        headers: { "Cache-Control": "no-store", ...rlHeaders },
       });
     } catch (err) {
       const problem = publicError(err);
       return Response.json(
         { error: problem.message },
-        { status: problem.status },
+        { status: problem.status, headers: { "Cache-Control": "no-store", ...rlHeaders } },
       );
     }
   };
 }
+
 export async function input<T>(req: Request, schema: z.ZodType<T>): Promise<T> {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new Problem("Check the fields and their length.");

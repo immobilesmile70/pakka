@@ -8,15 +8,20 @@ import {
 import { compare } from "../../../../../lib/compare";
 import { languageIds } from "../../../../../lib/languages";
 import {
+  acquireCompareLock,
+  releaseCompareLock,
+  withRoomLock,
+} from "../../../../../lib/room-store";
+import {
   extractRoomToken,
   initialRowsFromComparison,
   joinLiveRoom,
   loadRoom,
   requireAuthRole,
-  RoomChanged,
   saveRoom,
   serializeRoomForRole,
   submitToLiveRoom,
+  validateRoomId,
   type Role,
   type RoomState,
 } from "../../../../../lib/rooms";
@@ -72,17 +77,30 @@ const addTermSchema = z.object({
   expectedVersion: z.number().int().min(1),
 });
 
+function normWording(s: string): string {
+  return s.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 function conflictResponse(
   error: string,
   code: string,
   room: RoomState,
   role: Role,
+  conflict?: {
+    competingBy: Role;
+    competingValue: string;
+    winnerBy: Role;
+    winnerValue: string;
+    index: number;
+    topic?: string;
+  },
 ) {
   return Response.json(
     {
       error,
       code,
       room: serializeRoomForRole(room, role),
+      ...(conflict ? { conflict } : {}),
     },
     { status: 409, headers: { "Cache-Control": "no-store" } },
   );
@@ -105,73 +123,82 @@ function recordMutation(
 type Ctx = { params: Promise<{ id: string; action: string }> };
 
 export async function POST(req: Request, ctx: Ctx) {
-  return endpoint(async () => {
-    const { id, action } = await ctx.params;
+  return endpoint(
+    async () => {
+      const { id, action } = await ctx.params;
+      const roomId = validateRoomId(id);
 
-    async function perform(req: Request) {
       if (action === "join") {
-        return joinLiveRoom(id);
+        return joinLiveRoom(roomId);
       }
 
       if (action === "submit") {
         const body = await input(req, submitSchema);
-        return submitToLiveRoom(id, extractRoomToken(req), body);
+        return submitToLiveRoom(roomId, extractRoomToken(req), body);
       }
 
-      const room = await loadRoom(id);
-      const role = requireAuthRole(room, extractRoomToken(req));
-      const otherLabel = role === "a" ? "Participant B" : "Participant A";
-      const normalizedProposal = normalizeProposal(room.proposal, room.version);
-      room.proposal = normalizedProposal;
+      const token = extractRoomToken(req);
 
+      // Compare runs an expensive LLM pipeline outside the short mutation lock,
+      // guarded by a dedicated compare-inflight lock so both seats don't pay twice.
       if (action === "compare") {
-        if (!room.submissionA || !room.submissionB) {
+        const pre = await loadRoom(roomId);
+        const role = requireAuthRole(pre, token);
+        if (!pre.submissionA || !pre.submissionB) {
           throw new Problem(
             "Both participants must lock their submissions before comparing.",
             409,
           );
         }
-        if (room.comparison && room.rows.length > 0) {
-          return serializeRoomForRole(room, role);
+        if (pre.comparison && pre.rows.length > 0) {
+          return serializeRoomForRole(pre, role);
         }
-        const comparison = await compare({
-          a: {
-            text: room.submissionA.text,
-            language: room.submissionA.language,
-          },
-          b: {
-            text: room.submissionB.text,
-            language: room.submissionB.language,
-          },
-        });
-        room.comparison = comparison;
-        room.rows = initialRowsFromComparison(comparison);
-        room.reviewed = !comparison.flags.length;
-        room.phase = "reviewing";
-        room.confirmations = { a: null, b: null };
-        try {
-          await saveRoom(room);
-        } catch (err) {
-          if (err instanceof RoomChanged) {
-            const latest = await loadRoom(id);
-            if (latest.comparison && latest.rows.length > 0) {
-              return serializeRoomForRole(latest, role);
-            }
+
+        const cmpLock = await acquireCompareLock(roomId);
+        if (!cmpLock) {
+          const latest = await loadRoom(roomId);
+          if (latest.comparison && latest.rows.length > 0) {
+            return serializeRoomForRole(latest, role);
           }
-          throw err;
+          return conflictResponse(
+            "Comparison is already running. Please wait a moment.",
+            "compare_in_progress",
+            latest,
+            role,
+          );
         }
-        return serializeRoomForRole(room, role);
+
+        try {
+          const comparison = await compare({
+            a: {
+              text: pre.submissionA.text,
+              language: pre.submissionA.language,
+            },
+            b: {
+              text: pre.submissionB.text,
+              language: pre.submissionB.language,
+            },
+          });
+          return await withRoomLock(roomId, async () => {
+            const room = await loadRoom(roomId);
+            const authedRole = requireAuthRole(room, token);
+            if (room.comparison && room.rows.length > 0) {
+              return serializeRoomForRole(room, authedRole);
+            }
+            room.comparison = comparison;
+            room.rows = initialRowsFromComparison(comparison);
+            room.reviewed = !comparison.flags.length;
+            room.phase = "reviewing";
+            room.confirmations = { a: null, b: null };
+            await saveRoom(room);
+            return serializeRoomForRole(room, authedRole);
+          });
+        } finally {
+          await releaseCompareLock(roomId, cmpLock);
+        }
       }
 
-      if (
-        !room.comparison ||
-        !room.submissionA ||
-        !room.submissionB ||
-        (room.phase !== "reviewing" && room.phase !== "confirmed")
-      ) {
-        throw new Problem("Wait for comparison before reviewing terms.", 409);
-      }
-
+      // Pre-parse request body before acquiring the distributed room lock.
       const proposalActions = [
         "update",
         "send_proposal",
@@ -180,340 +207,440 @@ export async function POST(req: Request, ctx: Ctx) {
         "withdraw",
         "decline",
       ] as const;
+      const isProposalAction = (proposalActions as readonly string[]).includes(
+        action,
+      );
+      const isWriteProposal =
+        action === "update" || action === "send_proposal";
 
-      if ((proposalActions as readonly string[]).includes(action)) {
-        const isWriteProposal =
-          action === "update" || action === "send_proposal";
-        const body = isWriteProposal
-          ? await input(req, updateSchema)
-          : await input(req, proposalDecisionSchema);
+      const parsedWriteBody = isWriteProposal
+        ? await input(req, updateSchema)
+        : null;
+      const parsedDecisionBody =
+        isProposalAction && !isWriteProposal
+          ? await input(req, proposalDecisionSchema)
+          : null;
+      const parsedAddTerm =
+        action === "add-term" ? await input(req, addTermSchema) : null;
+      const parsedReview =
+        action === "review-notes" ? await input(req, reviewSchema) : null;
+      const parsedConfirm =
+        action === "confirm" ? await input(req, confirmSchema) : null;
 
-        // Idempotent replay: safely return the authoritative room without re-applying.
-        if (body.idempotencyKey) {
-          const prior = room.processedMutations?.find(
-            (m) => m.key === body.idempotencyKey,
-          );
-          if (prior) {
-            return {
-              ...serializeRoomForRole(room, role),
-              outcome: prior.outcome,
-              deduplicated: true,
+      // Serialize all state transitions for this room via Redis lock (or local file lock).
+      return withRoomLock(roomId, async () => {
+        const room = await loadRoom(roomId);
+        const role = requireAuthRole(room, token);
+        const otherLabel = role === "a" ? "Participant B" : "Participant A";
+        const normalizedProposal = normalizeProposal(
+          room.proposal,
+          room.version,
+        );
+        room.proposal = normalizedProposal;
+
+        if (
+          !room.comparison ||
+          !room.submissionA ||
+          !room.submissionB ||
+          (room.phase !== "reviewing" && room.phase !== "confirmed")
+        ) {
+          throw new Problem("Wait for comparison before reviewing terms.", 409);
+        }
+
+        if (isProposalAction) {
+          const body = parsedWriteBody ?? parsedDecisionBody!;
+
+          // Idempotent replay: return the authoritative room without re-applying.
+          if (body.idempotencyKey) {
+            const prior = room.processedMutations?.find(
+              (m) => m.key === body.idempotencyKey,
+            );
+            if (prior) {
+              return {
+                ...serializeRoomForRole(room, role),
+                outcome: prior.outcome,
+                deduplicated: true,
+              };
+            }
+          }
+
+          // Deterministic server-side conflict resolver when a competing proposal
+          // arrived from the other participant before this request acquired the lock.
+          if (
+            isWriteProposal &&
+            parsedWriteBody &&
+            normalizedProposal &&
+            normalizedProposal.by !== role &&
+            (parsedWriteBody.expectedProposalId === null ||
+              parsedWriteBody.expectedProposalId === undefined ||
+              parsedWriteBody.expectedVersion !== room.version)
+          ) {
+            const sameIssue = parsedWriteBody.index === normalizedProposal.index;
+            const exactConverge =
+              sameIssue &&
+              normWording(parsedWriteBody.value) ===
+                normWording(normalizedProposal.value);
+
+            if (exactConverge) {
+              // Both participants independently sent the exact same wording —
+              // safely resolve into mutual agreement!
+              const merged = decide(room.rows, normalizedProposal, role, {
+                action: "approve",
+                proposalId: normalizedProposal.id,
+                idempotencyKey: parsedWriteBody.idempotencyKey,
+              });
+              if (merged.ok && merged.action === "apply") {
+                const now = new Date().toISOString();
+                room.version += 1;
+                room.phase = "reviewing";
+                room.proposal = null;
+                room.confirmations = { a: null, b: null };
+                room.rows = merged.rows;
+                const { id: proposalId, by, index, value } = merged.applied;
+                room.history = [
+                  ...room.history.slice(-49),
+                  {
+                    version: room.version,
+                    by,
+                    topic: room.rows[index].topic,
+                    value,
+                    at: now,
+                  },
+                ];
+                room.lastEvent = {
+                  type: "proposal_accepted",
+                  by: role,
+                  proposalId,
+                  index,
+                  topic: room.rows[index].topic,
+                  value,
+                  version: room.version,
+                  at: now,
+                  idempotencyKey: parsedWriteBody.idempotencyKey,
+                };
+                room.recentConflict = {
+                  at: now,
+                  competingBy: role,
+                  competingValue: parsedWriteBody.value,
+                  winnerBy: normalizedProposal.by,
+                  winnerValue: normalizedProposal.value,
+                  index,
+                  topic: room.rows[index].topic,
+                  resolved: "converged",
+                };
+                recordMutation(
+                  room,
+                  parsedWriteBody.idempotencyKey,
+                  action,
+                  "apply",
+                );
+                await saveRoom(room);
+                return {
+                  ...serializeRoomForRole(room, role),
+                  outcome: "apply",
+                  converged: true,
+                };
+              }
+            }
+
+            // Conflicting simultaneous proposals: first-locked wins deterministically.
+            return conflictResponse(
+              `${otherLabel} proposed "${normalizedProposal.value}" just before your "${parsedWriteBody.value}". Review their wording or suggest a change.`,
+              "concurrent_proposal",
+              room,
+              role,
+              {
+                competingBy: role,
+                competingValue: parsedWriteBody.value,
+                winnerBy: normalizedProposal.by,
+                winnerValue: normalizedProposal.value,
+                index: normalizedProposal.index,
+                topic: room.rows[normalizedProposal.index]?.topic,
+              },
+            );
+          }
+
+          // Prevent sender accidental overwrite on double-tap without matching proposalId.
+          if (
+            isWriteProposal &&
+            parsedWriteBody &&
+            normalizedProposal &&
+            normalizedProposal.by === role &&
+            parsedWriteBody.expectedProposalId === undefined
+          ) {
+            return conflictResponse(
+              "You already have a proposal waiting for confirmation.",
+              "already_pending",
+              room,
+              role,
+            );
+          }
+
+          // Check stale version deterministically.
+          if (body.expectedVersion !== room.version) {
+            const pending = normalizedProposal;
+            const code =
+              pending && pending.by !== role
+                ? "concurrent_proposal"
+                : pending && pending.by === role
+                  ? "already_pending"
+                  : !pending &&
+                      (action === "approve" ||
+                        action === "withdraw" ||
+                        action === "decline")
+                    ? "proposal_withdrawn"
+                    : "version_conflict";
+            const msg =
+              code === "concurrent_proposal"
+                ? `${otherLabel} sent a proposal just before yours. Review their wording or suggest a change.`
+                : code === "already_pending"
+                  ? "You already have a proposal waiting for confirmation."
+                  : code === "proposal_withdrawn"
+                    ? "That proposal is no longer pending. The room has been refreshed."
+                    : "This agreement changed. Review the latest version and try again.";
+            return conflictResponse(msg, code, room, role);
+          }
+
+          const nextVersion = room.version + 1;
+          const request: Decision =
+            isWriteProposal && parsedWriteBody
+              ? {
+                  action:
+                    action === "send_proposal" ? "send_proposal" : "update",
+                  index: parsedWriteBody.index,
+                  value: parsedWriteBody.value,
+                  confirmSend:
+                    action === "send_proposal" || parsedWriteBody.confirmSend,
+                  expectedProposalId: parsedWriteBody.expectedProposalId,
+                  idempotencyKey: parsedWriteBody.idempotencyKey,
+                  version: nextVersion,
+                }
+              : {
+                  action: action as
+                    | "approve"
+                    | "dismiss"
+                    | "withdraw"
+                    | "decline",
+                  proposalId: parsedDecisionBody?.proposalId,
+                  idempotencyKey: parsedDecisionBody?.idempotencyKey,
+                };
+
+          const result = decide(room.rows, normalizedProposal, role, request);
+          if (!result.ok) {
+            return conflictResponse(result.error, result.code, room, role);
+          }
+
+          const now = new Date().toISOString();
+          room.phase = "reviewing";
+          room.proposal = result.proposal;
+          room.confirmations = { a: null, b: null };
+
+          if (result.action !== "await_other") {
+            room.version = nextVersion;
+          }
+
+          if (
+            result.action === "proposal_sent" ||
+            result.action === "counteroffer_sent"
+          ) {
+            const prop = result.proposal;
+            room.lastEvent = {
+              type:
+                result.action === "counteroffer_sent"
+                  ? "counteroffer_sent"
+                  : "proposal_sent",
+              by: role,
+              proposalId: prop.id,
+              index: prop.index,
+              topic: room.rows[prop.index].topic,
+              value: prop.value,
+              version: room.version,
+              at: now,
+              idempotencyKey: body.idempotencyKey,
+            };
+          } else if (result.action === "apply") {
+            room.rows = result.rows;
+            const { id: proposalId, by, index, value } = result.applied;
+            room.history = [
+              ...room.history.slice(-49),
+              {
+                version: room.version,
+                by,
+                topic: room.rows[index].topic,
+                value,
+                at: now,
+              },
+            ];
+            room.lastEvent = {
+              type: "proposal_accepted",
+              by: role,
+              proposalId,
+              index,
+              topic: room.rows[index].topic,
+              value,
+              version: room.version,
+              at: now,
+              idempotencyKey: body.idempotencyKey,
+            };
+          } else if (result.action === "withdrawn") {
+            const w = result.withdrawn;
+            room.lastEvent = {
+              type: "proposal_withdrawn",
+              by: role,
+              proposalId: w.id,
+              index: w.index,
+              topic: room.rows[w.index].topic,
+              value: w.value,
+              version: room.version,
+              at: now,
+              idempotencyKey: body.idempotencyKey,
+            };
+          } else if (result.action === "declined") {
+            const dec = result.declined;
+            room.lastEvent = {
+              type: "proposal_declined",
+              by: role,
+              proposalId: dec.id,
+              index: dec.index,
+              topic: room.rows[dec.index].topic,
+              value: dec.value,
+              version: room.version,
+              at: now,
+              idempotencyKey: body.idempotencyKey,
             };
           }
+
+          recordMutation(room, body.idempotencyKey, action, result.action);
+          await saveRoom(room);
+          return { ...serializeRoomForRole(room, role), outcome: result.action };
         }
 
-        // Check stale version or competing simultaneous proposals deterministically.
-        if (body.expectedVersion !== room.version) {
-          const pending = normalizedProposal;
-          const code =
-            pending && pending.by !== role
-              ? "concurrent_proposal"
-              : pending && pending.by === role
-                ? "already_pending"
-                : !pending &&
-                    (action === "approve" ||
-                      action === "withdraw" ||
-                      action === "decline")
-                  ? "proposal_withdrawn"
-                  : "version_conflict";
-          const msg =
-            code === "concurrent_proposal"
-              ? `${otherLabel} sent a proposal just before yours. Review their wording or suggest a change.`
-              : code === "already_pending"
-                ? "You already have a proposal waiting for confirmation."
-                : code === "proposal_withdrawn"
-                  ? "That proposal is no longer pending. The room has been refreshed."
-                  : "This agreement changed. Review the latest version and try again.";
-          return conflictResponse(msg, code, room, role);
-        }
-
-        // Prevent accidental overwrite when another proposal arrived on the same version.
-        if (
-          isWriteProposal &&
-          normalizedProposal &&
-          (body as z.infer<typeof updateSchema>).expectedProposalId ===
-            undefined &&
-          normalizedProposal.by !== role
-        ) {
+        if (room.proposal) {
           return conflictResponse(
-            `${otherLabel} sent a proposal on this term. Review their wording or suggest a change.`,
-            "concurrent_proposal",
+            "Review the pending proposal first.",
+            "pending_proposal",
             room,
             role,
           );
         }
 
-        const nextVersion = room.version + 1;
-        const request: Decision = isWriteProposal
-          ? {
-              action:
-                action === "send_proposal" ? "send_proposal" : "update",
-              index: (body as z.infer<typeof updateSchema>).index,
-              value: (body as z.infer<typeof updateSchema>).value,
-              confirmSend:
-                action === "send_proposal" ||
-                (body as z.infer<typeof updateSchema>).confirmSend,
-              expectedProposalId: (body as z.infer<typeof updateSchema>)
-                .expectedProposalId,
-              idempotencyKey: body.idempotencyKey,
-              version: nextVersion,
-            }
-          : {
-              action: action as "approve" | "dismiss" | "withdraw" | "decline",
-              proposalId: (body as z.infer<typeof proposalDecisionSchema>)
-                .proposalId,
-              idempotencyKey: body.idempotencyKey,
-            };
-
-        const result = decide(room.rows, normalizedProposal, role, request);
-        if (!result.ok) {
-          return conflictResponse(result.error, result.code, room, role);
-        }
-
-        const now = new Date().toISOString();
-        room.phase = "reviewing";
-        room.proposal = result.proposal;
-        room.confirmations = { a: null, b: null };
-
-        if (result.action !== "await_other") {
-          room.version = nextVersion;
-        }
-
-        if (
-          result.action === "proposal_sent" ||
-          result.action === "counteroffer_sent"
-        ) {
-          const prop = result.proposal;
-          room.lastEvent = {
-            type:
-              result.action === "counteroffer_sent"
-                ? "counteroffer_sent"
-                : "proposal_sent",
-            by: role,
-            proposalId: prop.id,
-            index: prop.index,
-            topic: room.rows[prop.index].topic,
-            value: prop.value,
-            version: room.version,
-            at: now,
-            idempotencyKey: body.idempotencyKey,
-          };
-        } else if (result.action === "apply") {
-          room.rows = result.rows;
-          const { id: proposalId, by, index, value } = result.applied;
+        if (action === "add-term" && parsedAddTerm) {
+          if (parsedAddTerm.expectedVersion !== room.version) {
+            return conflictResponse(
+              "The agreement changed. Review the latest version.",
+              "version_conflict",
+              room,
+              role,
+            );
+          }
+          if (room.rows.length >= 16) {
+            throw new Problem("Maximum 16 terms per agreement.", 400);
+          }
+          room.rows.push({
+            topic: parsedAddTerm.topic,
+            category: "other",
+            a: "",
+            b: "",
+            sourceExcerptA: "",
+            sourceExcerptB: "",
+            status: "missing",
+            confidence: 1,
+            explanation: "Added manually by a participant during review.",
+            question: `What should both parties agree on for ${parsedAddTerm.topic}?`,
+            decisionSource: "deterministic",
+            matchedBy: ["manual:added"],
+            value: "",
+          });
+          room.version += 1;
+          room.confirmations = { a: null, b: null };
+          room.phase = "reviewing";
           room.history = [
             ...room.history.slice(-49),
             {
               version: room.version,
-              by,
-              topic: room.rows[index].topic,
-              value,
-              at: now,
+              by: role,
+              topic: parsedAddTerm.topic,
+              value: "(added term)",
+              at: new Date().toISOString(),
             },
           ];
           room.lastEvent = {
-            type: "proposal_accepted",
+            type: "term_added",
             by: role,
-            proposalId,
-            index,
-            topic: room.rows[index].topic,
-            value,
+            index: room.rows.length - 1,
+            topic: parsedAddTerm.topic,
             version: room.version,
-            at: now,
-            idempotencyKey: body.idempotencyKey,
-          };
-        } else if (result.action === "withdrawn") {
-          const w = result.withdrawn;
-          room.lastEvent = {
-            type: "proposal_withdrawn",
-            by: role,
-            proposalId: w.id,
-            index: w.index,
-            topic: room.rows[w.index].topic,
-            value: w.value,
-            version: room.version,
-            at: now,
-            idempotencyKey: body.idempotencyKey,
-          };
-        } else if (result.action === "declined") {
-          const dec = result.declined;
-          room.lastEvent = {
-            type: "proposal_declined",
-            by: role,
-            proposalId: dec.id,
-            index: dec.index,
-            topic: room.rows[dec.index].topic,
-            value: dec.value,
-            version: room.version,
-            at: now,
-            idempotencyKey: body.idempotencyKey,
-          };
-        }
-
-        recordMutation(room, body.idempotencyKey, action, result.action);
-
-        try {
-          await saveRoom(room);
-        } catch (err) {
-          if (err instanceof RoomChanged && isWriteProposal) {
-            const latest = await loadRoom(id);
-            const pending = normalizeProposal(latest.proposal, latest.version);
-            const code =
-              pending && pending.by !== role
-                ? "concurrent_proposal"
-                : "room_changed";
-            const msg =
-              code === "concurrent_proposal"
-                ? `${otherLabel} sent a proposal at the same moment. Review their wording or suggest a change.`
-                : "The room updated while sending. Please review the latest state.";
-            return conflictResponse(msg, code, latest, role);
-          }
-          throw err;
-        }
-        return { ...serializeRoomForRole(room, role), outcome: result.action };
-      }
-
-      if (room.proposal) {
-        return conflictResponse(
-          "Review the pending proposal first.",
-          "pending_proposal",
-          room,
-          role,
-        );
-      }
-
-      if (action === "add-term") {
-        const body = await input(req, addTermSchema);
-        if (body.expectedVersion !== room.version) {
-          return conflictResponse(
-            "The agreement changed. Review the latest version.",
-            "version_conflict",
-            room,
-            role,
-          );
-        }
-        if (room.rows.length >= 16) {
-          throw new Problem("Maximum 16 terms per agreement.", 400);
-        }
-        room.rows.push({
-          topic: body.topic,
-          category: "other",
-          a: "",
-          b: "",
-          sourceExcerptA: "",
-          sourceExcerptB: "",
-          status: "missing",
-          confidence: 1,
-          explanation: "Added manually by a participant during review.",
-          question: `What should both parties agree on for ${body.topic}?`,
-          decisionSource: "deterministic",
-          matchedBy: ["manual:added"],
-          value: "",
-        });
-        room.version += 1;
-        room.confirmations = { a: null, b: null };
-        room.phase = "reviewing";
-        room.history = [
-          ...room.history.slice(-49),
-          {
-            version: room.version,
-            by: role,
-            topic: body.topic,
-            value: "(added term)",
             at: new Date().toISOString(),
-          },
-        ];
-        room.lastEvent = {
-          type: "term_added",
-          by: role,
-          index: room.rows.length - 1,
-          topic: body.topic,
-          version: room.version,
-          at: new Date().toISOString(),
-        };
-        await saveRoom(room);
-        return serializeRoomForRole(room, role);
-      }
-
-      if (action === "review-notes") {
-        const body = await input(req, reviewSchema);
-        if (body.expectedVersion !== room.version) {
-          return conflictResponse(
-            "The agreement changed. Refresh and check again.",
-            "version_conflict",
-            room,
-            role,
-          );
-        }
-        room.reviewed = body.reviewed;
-        if (!body.reviewed) {
-          room.confirmations = { a: null, b: null };
-          room.phase = "reviewing";
-        }
-        room.lastEvent = {
-          type: "notes_reviewed",
-          by: role,
-          version: room.version,
-          at: new Date().toISOString(),
-        };
-        await saveRoom(room);
-        return serializeRoomForRole(room, role);
-      }
-
-      if (action === "confirm") {
-        const body = await input(req, confirmSchema);
-        if (body.version !== room.version) {
-          return conflictResponse(
-            "Terms changed since you opened this view (now v" +
-              room.version +
-              "). Review the latest wording before confirming.",
-            "version_conflict",
-            room,
-            role,
-          );
-        }
-        if (body.agreed && room.rows.some((r) => !r.value.trim())) {
-          throw new Problem("Resolve all open terms before confirming.", 409);
-        }
-        if (
-          body.agreed &&
-          (room.comparison?.flags.length ?? 0) > 0 &&
-          !room.reviewed
-        ) {
-          throw new Problem(
-            "Review the independent audit notes before confirming.",
-            409,
-          );
-        }
-        if (body.agreed === !!room.confirmations[role]) {
+          };
+          await saveRoom(room);
           return serializeRoomForRole(room, role);
         }
-        room.confirmations[role] = body.agreed
-          ? new Date().toISOString()
-          : null;
-        room.phase =
-          room.confirmations.a && room.confirmations.b
-            ? "confirmed"
-            : "reviewing";
-        await saveRoom(room);
-        return serializeRoomForRole(room, role);
-      }
 
-      throw new Problem("Unknown room action.", 404);
-    }
+        if (action === "review-notes" && parsedReview) {
+          if (parsedReview.expectedVersion !== room.version) {
+            return conflictResponse(
+              "The agreement changed. Refresh and check again.",
+              "version_conflict",
+              room,
+              role,
+            );
+          }
+          room.reviewed = parsedReview.reviewed;
+          if (!parsedReview.reviewed) {
+            room.confirmations = { a: null, b: null };
+            room.phase = "reviewing";
+          }
+          room.lastEvent = {
+            type: "notes_reviewed",
+            by: role,
+            version: room.version,
+            at: new Date().toISOString(),
+          };
+          await saveRoom(room);
+          return serializeRoomForRole(room, role);
+        }
 
-    // Two seats may lock, accept, or confirm simultaneously. Retry only
-    // independent idempotent decisions against the latest room state.
-    const retry = ["approve", "submit", "confirm", "withdraw", "decline"].includes(
-      action,
-    )
-      ? req.clone()
-      : null;
-    try {
-      return await perform(req);
-    } catch (error) {
-      if (retry && error instanceof RoomChanged) return perform(retry);
-      throw error;
-    }
-  }, 40)(req);
+        if (action === "confirm" && parsedConfirm) {
+          if (parsedConfirm.version !== room.version) {
+            return conflictResponse(
+              "Terms changed since you opened this view (now v" +
+                room.version +
+                "). Review the latest wording before confirming.",
+              "version_conflict",
+              room,
+              role,
+            );
+          }
+          if (parsedConfirm.agreed && room.rows.some((r) => !r.value.trim())) {
+            throw new Problem("Resolve all open terms before confirming.", 409);
+          }
+          if (
+            parsedConfirm.agreed &&
+            (room.comparison?.flags.length ?? 0) > 0 &&
+            !room.reviewed
+          ) {
+            throw new Problem(
+              "Review the independent audit notes before confirming.",
+              409,
+            );
+          }
+          if (parsedConfirm.agreed === !!room.confirmations[role]) {
+            return serializeRoomForRole(room, role);
+          }
+          room.confirmations[role] = parsedConfirm.agreed
+            ? new Date().toISOString()
+            : null;
+          room.phase =
+            room.confirmations.a && room.confirmations.b
+              ? "confirmed"
+              : "reviewing";
+          await saveRoom(room);
+          return serializeRoomForRole(room, role);
+        }
+
+        throw new Problem("Unknown room action.", 404);
+      });
+    },
+    { tier: "room" },
+  )(req);
 }

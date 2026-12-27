@@ -6,6 +6,7 @@ import {
   extractRoomToken,
   loadRoom,
   requireAuthRole,
+  serializeRoomForRole,
   type Role,
 } from "../../../../lib/rooms";
 import { calculate, normalizeProposal } from "../../../../lib/resolution";
@@ -130,15 +131,21 @@ export const POST = endpoint(async (req) => {
     const room = await loadRoom(data.room);
     verifiedRole = requireAuthRole(room, extractRoomToken(req));
     mode = "online_room";
-    if (
-      !room.submissionA ||
-      !room.submissionB ||
-      !room.comparison ||
-      data.version !== room.version
-    ) {
+    if (!room.submissionA || !room.submissionB || !room.comparison) {
       throw new Problem(
-        "The agreement changed. Review the latest state before continuing.",
+        "Wait for the latest comparison before discussing terms.",
         409,
+      );
+    }
+    if (data.version !== room.version) {
+      return Response.json(
+        {
+          error:
+            "The agreement changed while you were writing. Review the latest state and try again.",
+          code: "version_conflict",
+          room: serializeRoomForRole(room, verifiedRole),
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } },
       );
     }
     terms = room.rows.map(({ topic, a, b, value }) => ({ topic, a, b, value }));
@@ -237,6 +244,31 @@ Rules:
       ? plan.reply.trim()
       : undefined;
 
+  // Re-verify room version after the LLM call so a concurrent proposal from the
+  // other participant cannot be overridden by a stale routing decision.
+  if (data.room) {
+    const latestRoom = await loadRoom(data.room);
+    const latestRole = requireAuthRole(latestRoom, extractRoomToken(req));
+    if (latestRoom.version !== data.version) {
+      const pending = normalizeProposal(latestRoom.proposal, latestRoom.version);
+      const code =
+        pending && pending.by !== latestRole
+          ? "concurrent_proposal"
+          : "version_conflict";
+      return Response.json(
+        {
+          error:
+            code === "concurrent_proposal"
+              ? `The other participant sent a proposal while you were responding. Review their wording or suggest a change.`
+              : "The agreement updated while processing your reply. Review the latest state.",
+          code,
+          room: serializeRoomForRole(latestRoom, latestRole),
+        },
+        { status: 409, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+  }
+
   return {
     ok: true,
     version: data.version,
@@ -246,4 +278,4 @@ Rules:
     reply: safeReply,
     calculation: finalAction === "propose" ? calculate(safeValue) : undefined,
   };
-}, 30);
+}, { tier: "ai" });

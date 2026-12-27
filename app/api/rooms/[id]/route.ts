@@ -34,12 +34,17 @@ export async function GET(req: Request, ctx: Ctx) {
     }
     const role = requireAuthRole(room, extractRoomToken(req));
     return serializeRoomForRole(room, role);
-  }, 120)(req);
+  },
+  { tier: "poll" },
+  )(req);
 }
 
 export async function DELETE(req: Request, ctx: Ctx) {
-  return endpoint(async () => {
-    const { id } = await ctx.params;
-    return removeLiveRoom(id, extractRoomToken(req));
-  }, 10)(req);
+  return endpoint(
+    async () => {
+      const { id } = await ctx.params;
+      return removeLiveRoom(id, extractRoomToken(req));
+    },
+    { tier: "room" },
+  )(req);
 }
