@@ -8,7 +8,7 @@ Each person describes the same deal in their own words. In a live room, neither 
 
 ## Try It in 15 Seconds (Judges & Reviewers)
 
-The 27 December changes are local. These steps describe this working tree. The public app may still show the earlier flow.
+The 27–28 December changes are deployed on the public app at [pakka-psi.vercel.app](https://pakka-psi.vercel.app).
 
 1. Choose **Try an example**. The freelancer example opens a stored comparison. You're playing both parts on one device.
 2. Choose **₹50,000 + 18% GST**. The other person expected ₹50,000 all-in. The mediator shows the ₹9,000 difference and the proposed ₹59,000 total. Open **Details** for both original quotes, the calculation and an optional clarity check.
@@ -27,6 +27,14 @@ Live rooms use scoped bearer tokens, polling and versioned server writes. A stal
 ### How guidance works
 
 105B interprets the active issue. The server validates the draft, term, participant and version. The UI shows wording before sending and waits for the server before announcing delivery. Sending supports the explicit English reply “Yes, send it” when an online draft is already visible. Acceptance always uses a participant control. The optional Voice Agent receives unresolved terms. Only a participant's transcript can produce a verbatim draft, which requires a tap. A call cannot approve terms. The app stops the session at a handoff.
+
+### Reliability sprint verification (28–29 December 2026)
+
+Commit `fdbb298` hardened extraction, conflict classification, transition stability, and social preview metadata:
+
+- **Extraction & value states:** Added explicit `ValueState` handling (`stated_value`, `explicit_absence`, `flexible_undecided`, `ambiguous`, `unstated`), `temperature: 0` decoding, `coalesceRows()` split-row merging, targeted `recoverMissingEvidence()` checks strictly gated by verbatim `verifyExcerpt()`, a prompt-echo corruption retry guard, and `"unstated"` placeholder clearing.
+- **UI & social preview:** Wrapped stage transitions in `.stage-clip` (`overflow: clip`) with `scrollbar-gutter: stable both-edges` to eliminate transient scrollbar shifts; surfaced conflict explanations and specific questions across comparison, mediation, and details views; added the zoomed 1200×630 hero preview image (`/og-preview.png`) with `summary_large_image` Twitter metadata.
+- **Verification:** `npm run check`, `npm run lint`, `npm test` (**55/55 passing**, including `test/reliability-regression.test.ts`), `npm run eval:offline` (**92/92** — TP 72, TN 19, FP 1, FN 0, **98.6% precision / 100% recall / 97.8% exact 5-class**), `npm run build`, `scripts/sprint.ts` (5/5), live Bug A/B comparisons, live in-person and two-device online blind room Bug B UI flows, and deployed `/og-preview.png` HTTP 200 verification passed.
 
 ### Local verification on 27–28 December 2026
 
