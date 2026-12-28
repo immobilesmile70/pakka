@@ -6,6 +6,7 @@ import type { Language } from "../../lib/languages";
 import { UI } from "../../lib/ui";
 import { message, post, LanguagePicker } from "../controls";
 import { VoiceCapture } from "./VoiceCapture";
+import { IdleHint } from "./IdleHint";
 import { Presence } from "./Presence";
 import { AnimatePresence, motion } from "motion/react";
 import { ReadoutPanel } from "./ReadoutPanel";
@@ -129,6 +130,20 @@ export function RoomAccount({
   );
   return (
     <div className="guide account">
+      {!recording && !thinking && !busy && !error && !failure && (
+        <IdleHint
+          step={ready ? "online-lock" : "online-account"}
+          language={siteLanguage}
+        >
+          {siteLanguage === "en"
+            ? ready
+              ? "Check your exact words. Edit any mistakes before you lock them."
+              : "Give your side in your own words, then choose Review my account for a private preview."
+            : ready
+              ? g.reviewExactWords + " · " + g.lock
+              : t.placeholderA + " · " + g.review}
+        </IdleHint>
+      )}
       <Presence
         state={
           recording

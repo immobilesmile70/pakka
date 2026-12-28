@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Check, Copy, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react";
 import { QrCode } from "./QrCode";
+import { IdleHint } from "./IdleHint";
 import { message, post } from "../controls";
 import type { Language } from "../../lib/languages";
 import { guideUI } from "../../lib/guide-ui";
@@ -59,6 +60,9 @@ export function RoomInviteView({
       <p className="sheet-note">
         {mode === "live" ? g.inviteLiveHint : g.inviteSealedHint}
       </p>
+      <IdleHint step="online-invite" language={siteLanguage}>
+        {siteLanguage === "en" ? "Let the other person scan the QR code or send them the link privately." : g.copyLink + " · " + g.inviteParticipantB}
+      </IdleHint>
       <div className="room-share-grid">
         <QrCode
           value={inviteUrl}
@@ -203,6 +207,13 @@ export function RoomSetupForm({
             {g.joinWithCodeTab}
           </button>
         </div>
+      )}
+      {!busy && !error && modeInfo?.supportsLiveSync && (
+        <IdleHint step={joining ? "online-join" : "online-create"} language={siteLanguage}>
+          {siteLanguage === "en"
+            ? joining ? "Enter the code from your invitation, or open the shared link directly." : "You can leave the title blank. Create a room for a shareable link, or join with a code."
+            : joining ? g.joinCodePlaceholder + " · " + g.joinRoom : g.roomTitleLabel + " · " + g.joinWithCodeTab}
+        </IdleHint>
       )}
       {!joining && (
         <div className="room-setup-block">

@@ -55,6 +55,7 @@ import { MediatorPanel } from "./components/MediatorPanel";
 import { DubPanel } from "./optional";
 import { DemoPicker } from "./components/DemoPicker";
 import { IssueEvidence } from "./components/IssueEvidence";
+import { IdleHint } from "./components/IdleHint";
 import { FirstTimeTour } from "./components/FirstTimeTour";
 import {
   RoomInviteView,
@@ -1587,6 +1588,131 @@ export default function Workspace({ configured }: { configured: boolean }) {
   const captureValid = (s: Side) =>
     people[s].text.trim().length >= 2 && people[s].text.length <= 12000;
 
+  const hintMode = isSnapshot
+    ? "example"
+    : live || roomDraftMode || sealedEnvelope
+      ? "online"
+      : "in-person";
+  const hint = (() => {
+    if (
+      tour ||
+      activeSheet ||
+      error ||
+      autoNext ||
+      roomBusy ||
+      isRecording ||
+      reconnecting ||
+      showMediator ||
+      resolvedBeat ||
+      sendingProposal ||
+      acceptingProposal
+    )
+      return;
+    const tip = (step: string, en: string, localized: string) => (
+      <IdleHint step={hintMode + "-" + step} language={homeLanguage}>
+        {homeLanguage === "en" ? en : localized}
+      </IdleHint>
+    );
+    switch (stage) {
+      case "capture-a":
+      case "capture-b":
+        if (roomDraftMode) return; // RoomAccount handles its own review step.
+        if (returnToEditor)
+          return tip(
+            "edit",
+            "Edit the original words, then use the arrow to save this side.",
+            t.editSub,
+          );
+        return stage === "capture-a"
+          ? tip(
+              stage,
+              "Start with the price, deadline or what’s included. Tap the arrow to hand over to B.",
+              t.placeholderA + " · " + t.nextB,
+            )
+          : tip(
+              stage,
+              "Enter your own version before comparing. The arrow opens both accounts for review.",
+              t.placeholderB + " · " + t.reviewBothBtn,
+            );
+      case "ready":
+        return tip(
+          stage,
+          "Check both accounts. Edit either one here, then continue to compare the terms.",
+          t.editSub,
+        );
+      case "reveal":
+        return tip(
+          stage,
+          "Open a term to see the original words. Resolve any differences before confirming.",
+          t.details + " · " + t.resolveDiffs,
+        );
+      case "clarify":
+        if (["processing", "listening", "error"].includes(mediationState))
+          return;
+        if (focus === undefined)
+          return tip(
+            "notes",
+            "Review the flagged items together, then check the box when you’re done.",
+            t.checkNotesSub,
+          );
+        if (localDraft)
+          return tip(
+            "draft",
+            "Your draft is private. Check the wording, then send it for the other person to review.",
+            h.draftPrompt(roomRole === "a" ? t.participantB : t.participantA),
+          );
+        if (counteringProposalId)
+          return tip(
+            "counter",
+            "Type or say the replacement wording. You can review it before sending.",
+            h.counterPlaceholder,
+          );
+        if (proposal) {
+          if (live)
+            return proposal.by === roomRole
+              ? tip(
+                  "pending",
+                  "The other person has the proposal. You can withdraw it if you need to change it.",
+                  h.waitingSupport + " · " + h.withdrawProposal,
+                )
+              : tip(
+                  "incoming",
+                  "Accept only if the wording is right. Suggest a change to send a counteroffer.",
+                  h.acceptProposal + " · " + h.suggestChange,
+                );
+          return tip(
+            "approve",
+            isSnapshot
+              ? "You play both parts here. Approve once as A and once as B, or dismiss to change the wording."
+              : "Each person approves separately. Pass the device when the name changes.",
+            g.agreeOrDismissFirst,
+          );
+        }
+        return tip(
+          "choose",
+          isSnapshot
+            ? "Tap either person’s wording to try it, or type a compromise. You’ll take both turns."
+            : "Choose either version or speak or type a compromise to preview it.",
+          t.pickOrEnter,
+        );
+      case "confirm":
+        if (bothConfirmed)
+          return tip(
+            "receipt",
+            "Use Print or save PDF to keep a copy. Original excerpts are optional.",
+            t.printPdf,
+          );
+        if (live && roomRole && checked[roomRole]) return;
+        return tip(
+          stage,
+          live
+            ? "Check the terms and tick your own box. Both participants must confirm the same version."
+            : "Read every page, then take turns checking the two confirmation boxes.",
+          t.confirmSub,
+        );
+    }
+  })();
+
   return (
     <MotionConfig reducedMotion="user">
       <LivingField
@@ -1620,6 +1746,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
           }
         />
 
+        {hint}
         <main className="stage-host">
           <AnimatePresence mode="wait">
             {stage === "home" && (
@@ -1744,7 +1871,59 @@ export default function Workspace({ configured }: { configured: boolean }) {
                       </p>
                     </div>
 
+                    <div className="transcript-lang-row">
+                      <button
+                        type="button"
+                        className="text-action"
+                        onClick={() => {
+                          cancelAutoAdvance();
+                          if (returnToEditor) setStage("ready");
+                          else setStage(isA ? "home" : "capture-a");
+                        }}
+                      >
+                        <ArrowLeft size={16} strokeWidth={1.8} />
+                        {t.back}
+                      </button>
+
+                      <LanguagePicker
+                        language={people[side].language}
+                        change={(language) => changePerson(side, { language })}
+                        label={g.languageLabel(side === "a" ? "A" : "B")}
+                        compact
+                      />
+                    </div>
                     <VoiceCapture
+                      composer={{
+                        field: (
+                          <textarea
+                            aria-label={g.submissionLabel(
+                              side === "a" ? "A" : "B",
+                            )}
+                            className="transcript-area"
+                            rows={1}
+                            lang={people[side].language}
+                            maxLength={12000}
+                            placeholder={t.placeholderA}
+                            value={people[side].text}
+                            onFocus={cancelAutoAdvance}
+                            onChange={(e) => {
+                              cancelAutoAdvance();
+                              setError("");
+                              changePerson(side, { text: e.target.value });
+                            }}
+                          />
+                        ),
+                        disabled: !valid || roomBusy,
+                        nextLabel: returnToEditor
+                          ? t.saveSide(side.toUpperCase())
+                          : isA
+                            ? t.nextB
+                            : t.reviewBothBtn,
+                        onNext: () => {
+                          cancelAutoAdvance();
+                          setStage(nextTarget);
+                        },
+                      }}
                       language={people[side].language}
                       siteLanguage={homeLanguage}
                       side={side}
@@ -1793,30 +1972,6 @@ export default function Workspace({ configured }: { configured: boolean }) {
                     )}
 
                     <div className="transcript-wrap">
-                      <div className="transcript-lang-row">
-                        <LanguagePicker
-                          language={people[side].language}
-                          change={(language) =>
-                            changePerson(side, { language })
-                          }
-                          label={g.languageLabel(side === "a" ? "A" : "B")}
-                          compact
-                        />
-                      </div>
-                      <textarea
-                        aria-label={g.submissionLabel(side === "a" ? "A" : "B")}
-                        className="transcript-area"
-                        lang={people[side].language}
-                        maxLength={12000}
-                        placeholder={isA ? t.placeholderA : t.placeholderB}
-                        value={people[side].text}
-                        onFocus={cancelAutoAdvance}
-                        onChange={(e) => {
-                          cancelAutoAdvance();
-                          setError("");
-                          changePerson(side, { text: e.target.value });
-                        }}
-                      />
                       {people[side].text && (
                         <div className="transcript-meta">
                           <span>
@@ -1844,44 +1999,6 @@ export default function Workspace({ configured }: { configured: boolean }) {
                         {error}
                       </p>
                     )}
-
-                    <div className="stage-footer">
-                      <button
-                        type="button"
-                        className="btn btn--quiet"
-                        onClick={() => {
-                          cancelAutoAdvance();
-                          if (returnToEditor) setStage("ready");
-                          else setStage(isA ? "home" : "capture-a");
-                        }}
-                      >
-                        <ArrowLeft size={16} strokeWidth={1.8} />
-                        {t.back}
-                      </button>
-
-                      <motion.button
-                        type="button"
-                        className="btn btn--primary"
-                        disabled={!valid || isRecording || roomBusy}
-                        whileTap={valid ? { scale: 0.97 } : undefined}
-                        transition={{
-                          type: "spring",
-                          stiffness: 480,
-                          damping: 30,
-                        }}
-                        onClick={() => {
-                          cancelAutoAdvance();
-                          setStage(nextTarget);
-                        }}
-                      >
-                        {returnToEditor
-                          ? t.saveSide(side.toUpperCase())
-                          : isA
-                            ? t.nextB
-                            : t.reviewBothBtn}
-                        <ArrowRight size={17} strokeWidth={1.9} />
-                      </motion.button>
-                    </div>
                   </motion.section>
                 );
               })()}

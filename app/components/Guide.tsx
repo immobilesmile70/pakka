@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -119,6 +119,7 @@ export function Guide(p: Props) {
     acceptingProposal,
   } = p;
 
+  const reduceMotion = useReducedMotion();
   const isOnline = !!room;
   const mode = isOnline ? "online_room" : "in_person";
   const t = UI[language];
@@ -1140,7 +1141,9 @@ export function Guide(p: Props) {
                   <small className="sr-only">
                     {participant(proposal.by)} · {g.proposedWording}
                   </small>
-                  <motion.strong layoutId="proposal-wording">{proposal.value}</motion.strong>
+                  <motion.strong layoutId="proposal-wording">
+                    {proposal.value}
+                  </motion.strong>
                   {price && (
                     <span>
                       {price.formula} = <b>{price.total}</b>
@@ -1152,37 +1155,66 @@ export function Guide(p: Props) {
                     </span>
                   )}
                   {!proposal.approvals[actor] && (
-                    <div className="guide-tools">
-                      <button
-                        type="button"
-                        className="btn btn--primary"
-                        key={actor}
-                        disabled={disabled || thinking || handoffLock}
-                        onClick={() => void decide({ action: "approve" })}
-                      >
-                        <Check size={17} />
-                        {participant(actor)} · {g.iAgreeShort}
-                      </button>
+                    <div className="guide-tools approval-turn">
+                      <AnimatePresence initial={false} mode="wait">
+                        <motion.button
+                          type="button"
+                          className="btn btn--primary"
+                          key={actor}
+                          data-participant={actor}
+                          initial={
+                            reduceMotion
+                              ? false
+                              : { x: 52, opacity: 0, filter: "blur(5px)" }
+                          }
+                          animate={{ x: 0, opacity: 1, filter: "blur(0px)" }}
+                          exit={
+                            reduceMotion
+                              ? { opacity: 0 }
+                              : { x: -44, opacity: 0, filter: "blur(5px)" }
+                          }
+                          transition={{
+                            duration: reduceMotion ? 0 : 0.19,
+                            ease,
+                          }}
+                          disabled={disabled || thinking || handoffLock}
+                          onClick={() => void decide({ action: "approve" })}
+                        >
+                          <Check size={17} />
+                          {participant(actor)} · {g.iAgreeShort}
+                        </motion.button>
+                      </AnimatePresence>
                     </div>
                   )}
                   {proposal.approvals[other] && (
-                    <small>
-                      {g.agreedPromptLocal(
-                        participant(other),
-                        participant(actor),
-                      )}
+                    <small role="status">
+                      {p.demo && language === "en"
+                        ? participant(other) +
+                          " agreed. Now take " +
+                          participant(actor) +
+                          "’s turn."
+                        : g.agreedPromptLocal(
+                            participant(other),
+                            participant(actor),
+                          )}
                     </small>
                   )}
                   <div className="guide-tools">
-                  <button className="text-action" type="button" onClick={p.onDetails}>{t.details}</button>
-                  <button
-                    type="button"
-                    className="text-action"
-                    disabled={disabled}
-                    onClick={() => void decide({ action: "dismiss" })}
-                  >
-                    {g.dismiss}
-                  </button>
+                    <button
+                      className="text-action"
+                      type="button"
+                      onClick={p.onDetails}
+                    >
+                      {t.details}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-action"
+                      disabled={disabled}
+                      onClick={() => void decide({ action: "dismiss" })}
+                    >
+                      {g.dismiss}
+                    </button>
                   </div>
                 </motion.div>
               ) : row.value && !isCountering ? (

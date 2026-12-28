@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import {
+  ArrowUp,
   Check,
   LoaderCircle,
   Mic,
@@ -268,7 +269,8 @@ export function VoiceCapture({
   onRecordingChange,
   amplitudeRef,
   onOpenDocument,
-  simple=false,
+  simple = false,
+  composer,
 }: {
   language: Language;
   siteLanguage?: Language;
@@ -278,7 +280,13 @@ export function VoiceCapture({
   onRecordingChange: (recording: boolean) => void;
   amplitudeRef: React.RefObject<number>;
   onOpenDocument: () => void;
-  simple?:boolean;
+  simple?: boolean;
+  composer?: {
+    field: React.ReactNode;
+    disabled: boolean;
+    nextLabel: string;
+    onNext: () => void;
+  };
 }) {
   const uiLang = siteLanguage ?? language;
   const d = dialogUI[uiLang];
@@ -303,22 +311,32 @@ export function VoiceCapture({
   return (
     <div className={`voice-stage voice-stage--${side}`}>
       <div className="mic-zone">
-        <div className="mic-stage-row">
-          <div className="waveform waveform--side" aria-hidden="true" data-active={isRecording}>
-            {Array.from({ length: 12 }, (_, i) => (
-              <span
-                key={i}
-                ref={(el) => {
-                  barsRef.current[i] = el;
-                }}
-                className="wave-bar"
-              />
-            ))}
-          </div>
+        <div className={composer ? "reply capture-pill" : "mic-stage-row"}>
+          {!composer && (
+            <div
+              className="waveform waveform--side"
+              aria-hidden="true"
+              data-active={isRecording}
+            >
+              {Array.from({ length: 12 }, (_, i) => (
+                <span
+                  key={i}
+                  ref={(el) => {
+                    barsRef.current[i] = el;
+                  }}
+                  className="wave-bar"
+                />
+              ))}
+            </div>
+          )}
 
           <motion.button
             type="button"
-            className={`mic-btn mic-btn--${side} ${isRecording ? "is-recording" : ""}`}
+            className={
+              composer
+                ? "voice-toggle"
+                : `mic-btn mic-btn--${side} ${isRecording ? "is-recording" : ""}`
+            }
             aria-label={
               isRecording
                 ? g.stopRecordingLabel
@@ -334,27 +352,49 @@ export function VoiceCapture({
             transition={{ type: "spring", stiffness: 520, damping: 28 }}
             onClick={toggle}
           >
-            {isRecording && <span className="mic-ring" aria-hidden="true" />}
+            {isRecording && !composer && (
+              <span className="mic-ring" aria-hidden="true" />
+            )}
             {isBusy ? (
               <LoaderCircle className="spin" size={28} strokeWidth={1.75} />
             ) : isRecording ? (
               <Square size={22} fill="currentColor" strokeWidth={1.5} />
             ) : (
-              <Mic size={28} strokeWidth={1.75} />
+              <Mic size={composer ? 20 : 28} strokeWidth={1.75} />
             )}
           </motion.button>
+          {composer && (
+            <>
+              {composer.field}
+              <button
+                type="button"
+                aria-label={composer.nextLabel}
+                title={composer.nextLabel}
+                disabled={composer.disabled || state !== "ready"}
+                onClick={composer.onNext}
+              >
+                <ArrowUp size={20} />
+              </button>
+            </>
+          )}
 
-          <div className="waveform waveform--side" aria-hidden="true" data-active={isRecording}>
-            {Array.from({ length: 12 }, (_, i) => (
-              <span
-                key={i}
-                ref={(el) => {
-                  barsRef.current[12 + i] = el;
-                }}
-                className="wave-bar"
-              />
-            ))}
-          </div>
+          {!composer && (
+            <div
+              className="waveform waveform--side"
+              aria-hidden="true"
+              data-active={isRecording}
+            >
+              {Array.from({ length: 12 }, (_, i) => (
+                <span
+                  key={i}
+                  ref={(el) => {
+                    barsRef.current[12 + i] = el;
+                  }}
+                  className="wave-bar"
+                />
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="mic-caption" role="status" aria-live="polite">
@@ -365,41 +405,48 @@ export function VoiceCapture({
             </span>
           )}
           {state === "loading" && t.transcribing}
-          {state === "ready" && t.tapToSpeak}
+          {state === "ready" &&
+            (composer && !composer.disabled
+              ? composer.nextLabel
+              : t.tapToSpeak)}
         </div>
       </div>
 
-      {!simple&&<div className="capture-secondary">
-        <input
-          hidden
-          ref={fileRef}
-          type="file"
-          accept="audio/webm,audio/mp4,audio/wav,audio/x-wav,audio/ogg,audio/mpeg,audio/aac,audio/flac,audio/x-m4a,.mp3,.wav,.m4a,.ogg,.webm,.flac,.aac"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) setPendingFile(file);
-            e.target.value = "";
-          }}
-        />
-        <button
-          type="button"
-          className="text-action"
-          disabled={state !== "ready"}
-          onClick={() => fileRef.current?.click()}
-        >
-          <Paperclip size={15} strokeWidth={1.75} />
-          {t.audioFile}
-        </button>
-        <span className="dot-sep" aria-hidden="true">·</span>
-        <button
-          type="button"
-          className="text-action"
-          disabled={isRecording}
-          onClick={onOpenDocument}
-        >
-          {t.document}
-        </button>
-      </div>}
+      {!simple && (
+        <div className="capture-secondary">
+          <input
+            hidden
+            ref={fileRef}
+            type="file"
+            accept="audio/webm,audio/mp4,audio/wav,audio/x-wav,audio/ogg,audio/mpeg,audio/aac,audio/flac,audio/x-m4a,.mp3,.wav,.m4a,.ogg,.webm,.flac,.aac"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) setPendingFile(file);
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            className="text-action"
+            disabled={state !== "ready"}
+            onClick={() => fileRef.current?.click()}
+          >
+            <Paperclip size={15} strokeWidth={1.75} />
+            {t.audioFile}
+          </button>
+          <span className="dot-sep" aria-hidden="true">
+            ·
+          </span>
+          <button
+            type="button"
+            className="text-action"
+            disabled={isRecording}
+            onClick={onOpenDocument}
+          >
+            {t.document}
+          </button>
+        </div>
+      )}
       <p className="capture-disclosure">{d.audioDisclosureShort}</p>
 
       {error && (

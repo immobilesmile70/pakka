@@ -59,8 +59,8 @@ const TOUR_STEPS: Record<TourVariant, TourStep[]> = {
   ],
   "in-person": [
     {
-      selector: ".stage--capture .mic-btn",
-      title: "Speak Participant A’s side",
+      selector: ".stage--capture .voice-toggle",
+      title: "Speak your side",
       body: "Tap the mic to record, or attach an audio clip or supporting document below.",
     },
     {
@@ -69,9 +69,9 @@ const TOUR_STEPS: Record<TourVariant, TourStep[]> = {
       body: "Prefer typing? Enter or edit the exact terms here in any of the 11 supported languages.",
     },
     {
-      selector: ".stage--capture .btn--primary",
+      selector: ".stage--capture .capture-pill button:last-child",
       title: "Hand off to Participant B",
-      body: "Next, pass the device to Participant B so both sides are compared together.",
+      body: "Use the arrow when you’re ready, then pass the device to B.",
     },
   ],
   online: [
@@ -92,8 +92,8 @@ const TOUR_STEPS: Record<TourVariant, TourStep[]> = {
     },
     {
       selector: ".account .guide-tools",
-      title: "Invite & edit",
-      body: "Share the room QR code with Participant B, switch language, or attach supporting documents.",
+      title: "Invite and edit",
+      body: "Open the invite to share the room, or return to edit your account before locking.",
     },
   ],
 };
