@@ -21,10 +21,26 @@ import "@fontsource/noto-sans-oriya/oriya-600.css";
 import type { Metadata, Viewport } from "next";
 import "./style.css";
 
+const title = "PAKKA? — Compare agreement terms in 11 languages";
+const description =
+  "Describe a deal separately by voice or text. Compare prices, tax, deadlines and missing terms, then confirm the same wording together and save a PDF.";
+const logo = { url: "/logo.png", width: 512, height: 512, alt: "PAKKA? logo" };
+
 export const metadata: Metadata = {
-  title: "PAKKA? — What did you agree to?",
-  description:
-    "A voice-first multilingual agreement check. Compare two accounts side by side, settle differences, and confirm the same wording together.",
+  metadataBase: new URL("https://pakka-psi.vercel.app"),
+  applicationName: "PAKKA?",
+  title,
+  description,
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    siteName: "PAKKA?",
+    url: "/",
+    title,
+    description,
+    images: [logo],
+  },
+  twitter: { card: "summary", title, description, images: [logo] },
 };
 
 export const viewport: Viewport = {
