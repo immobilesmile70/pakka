@@ -135,11 +135,11 @@ export const UI: Record<Language, UIStrings> = {
     createChecklist: "Create checklist",
     checklistError: "Couldn’t create the checklist.",
     heroTitle: "What did you agree to?",
-    heroSub: "Two people. Two perspectives. One understanding.",
+    heroSub: "Describe the deal separately. Spot different expectations before you both agree.",
     start: "Start an agreement",
     tryExample: "Try an example",
     privacyLine:
-      "Drafts stay in this tab. AI features send text & media to Sarvam.",
+      "Live rooms store locked terms temporarily. AI features send text or media to Sarvam.",
     translateRecording: "Translate recording",
     aboutAi: "About & AI",
     about: "About",
@@ -160,9 +160,9 @@ export const UI: Record<Language, UIStrings> = {
     sideBHidden: "Side B · A is hidden",
     tellSideTitle: "Tell us your side.",
     tellSideSubA:
-      "Tap the mic and speak — we’ll move automatically to Side B when you finish.",
+      "Speak or type what you agreed to. Pass the device to B without sharing your answer.",
     tellSideSubB:
-      "Tap the mic and speak — we’ll open both versions to review right after.",
+      "Speak or type your own understanding. You’ll review both versions together next.",
     tapToSpeak: "Tap to speak · up to 29s",
     openingMic: "Opening microphone…",
     listening: "Listening",
@@ -191,7 +191,7 @@ export const UI: Record<Language, UIStrings> = {
     startOver: "Start over",
     continueCompare: "Continue to comparison",
 
-    checkingTitle: "Checking the agreement…",
+    checkingTitle: "Comparing both perspectives…",
     checkingSub:
       "Understanding each person’s expectations and checking for differences.",
     checkingCaption:

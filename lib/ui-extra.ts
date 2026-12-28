@@ -23,6 +23,7 @@ export interface ExtraUI {
   recheckBtn: string;
   changeHistory: string;
   evidenceSummary: string;
+  printExcerpts: string;
 }
 
 export const EXTRA_UI: Record<Language, ExtraUI> = {
@@ -32,7 +33,7 @@ export const EXTRA_UI: Record<Language, ExtraUI> = {
     needsConfirmation: "Confirm",
     blindRoomBtn: "Blind room",
     demoBtn: "Interactive demo",
-    demoModeBadge: "Single-device demo mode",
+    demoModeBadge: "Demo · Take both turns",
     blindRoomBadge: "Blind two-device room",
     sealedLinkBadge: "Encrypted sealed link",
     snapshotBadge: "Pre-captured AI snapshot",
@@ -51,6 +52,7 @@ export const EXTRA_UI: Record<Language, ExtraUI> = {
     recheckBtn: "Check clarity",
     changeHistory: "Change history",
     evidenceSummary: "Original evidence",
+    printExcerpts: "Include original excerpts in PDF",
   },
   hi: {
     missing: "अनुपस्थित",
@@ -77,6 +79,7 @@ export const EXTRA_UI: Record<Language, ExtraUI> = {
     recheckBtn: "स्पष्टता जाँचें",
     changeHistory: "बदलाव इतिहास",
     evidenceSummary: "मूल साक्ष्य",
+    printExcerpts: "PDF में मूल अंश शामिल करें",
   },
   gu: {
     missing: "ગાયબ",
@@ -103,6 +106,7 @@ export const EXTRA_UI: Record<Language, ExtraUI> = {
     recheckBtn: "સ્પષ્ટતા તપાસો",
     changeHistory: "ફેરફાર ઇતિહાસ",
     evidenceSummary: "મૂળ પુરાવો",
+    printExcerpts: "PDFમાં મૂળ અંશ ઉમેરો",
   },
   mr: {
     missing: "गहाळ",
@@ -129,6 +133,7 @@ export const EXTRA_UI: Record<Language, ExtraUI> = {
     recheckBtn: "स्पष्टता तपासा",
     changeHistory: "बदल इतिहास",
     evidenceSummary: "मूळ पुरावा",
+    printExcerpts: "PDF मध्ये मूळ उतारे जोडा",
   },
   bn: {
     missing: "অনুপস্থিত",
@@ -155,6 +160,7 @@ export const EXTRA_UI: Record<Language, ExtraUI> = {
     recheckBtn: "স্পষ্টতা যাচাই করুন",
     changeHistory: "পরিবর্তনের ইতিহাস",
     evidenceSummary: "মূল প্রমাণ",
+    printExcerpts: "PDF-এ মূল বক্তব্যের অংশ যোগ করুন",
   },
   pa: {
     missing: "ਗੈਰ-ਹਾਜ਼ਰ",
@@ -181,6 +187,7 @@ export const EXTRA_UI: Record<Language, ExtraUI> = {
     recheckBtn: "ਸਪੱਸ਼ਟਤਾ ਜਾਂਚੋ",
     changeHistory: "ਬਦਲਾਅ ਇਤਿਹਾਸ",
     evidenceSummary: "ਮੂਲ ਸਬੂਤ",
+    printExcerpts: "PDF ਵਿੱਚ ਮੂਲ ਅੰਸ਼ ਸ਼ਾਮਲ ਕਰੋ",
   },
   ta: {
     missing: "விடுபட்டுள்ளது",
@@ -207,6 +214,7 @@ export const EXTRA_UI: Record<Language, ExtraUI> = {
     recheckBtn: "தெளிவைச் சரிபார்",
     changeHistory: "மாற்ற வரலாறு",
     evidenceSummary: "மூல ஆதாரம்",
+    printExcerpts: "PDF இல் அசல் பகுதிகளைச் சேர்க்கவும்",
   },
   te: {
     missing: "లేదు",
@@ -233,6 +241,7 @@ export const EXTRA_UI: Record<Language, ExtraUI> = {
     recheckBtn: "స్పష్టత తనిఖీ",
     changeHistory: "మార్పుల చరిత్ర",
     evidenceSummary: "మూల ఆధారాలు",
+    printExcerpts: "PDFలో అసలు పాఠ్య భాగాలను చేర్చండి",
   },
   kn: {
     missing: "ಇಲ್ಲ",
@@ -259,6 +268,7 @@ export const EXTRA_UI: Record<Language, ExtraUI> = {
     recheckBtn: "ಸ್ಪಷ್ಟತೆ ಪರಿಶೀಲಿಸಿ",
     changeHistory: "ಬದಲಾವಣೆ ಇತಿಹಾಸ",
     evidenceSummary: "ಮೂಲ ಪುರಾವೆ",
+    printExcerpts: "PDF ನಲ್ಲಿ ಮೂಲ ಪಠ್ಯದ ಭಾಗಗಳನ್ನು ಸೇರಿಸಿ",
   },
   ml: {
     missing: "ഇല്ല",
@@ -285,6 +295,7 @@ export const EXTRA_UI: Record<Language, ExtraUI> = {
     recheckBtn: "വ്യക്തത പരിശോധിക്കുക",
     changeHistory: "മാറ്റങ്ങളുടെ ചരിത്രം",
     evidenceSummary: "മൂല തെളിവ്",
+    printExcerpts: "PDF-ൽ യഥാർത്ഥ വാചകഭാഗങ്ങൾ ഉൾപ്പെടുത്തുക",
   },
   or: {
     missing: "ନାହିଁ",
@@ -311,5 +322,6 @@ export const EXTRA_UI: Record<Language, ExtraUI> = {
     recheckBtn: "ସ୍ପଷ୍ଟତା ଯାଞ୍ଚ କରନ୍ତୁ",
     changeHistory: "ପରିବର୍ତ୍ତନ ଇତିହାସ",
     evidenceSummary: "ମୂଳ ପ୍ରମାଣ",
+    printExcerpts: "PDFରେ ମୂଳ ଅଂଶ ଯୋଡ଼ନ୍ତୁ",
   },
 };

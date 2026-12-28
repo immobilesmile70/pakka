@@ -27,7 +27,10 @@ export function Sheet({
     const dialog = ref.current;
     if (!dialog) return;
     if (open) {
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        dialog.showModal();
+        dialog.querySelector<HTMLElement>(".sheet-body")?.scrollTo(0, 0);
+      }
     } else if (dialog.open) {
       dialog.close();
     }

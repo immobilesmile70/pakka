@@ -20,7 +20,7 @@ export async function resolveTogether(page: Page, remote?: Page) {
   for (let step = 0; step < 20; step++) {
     const screen = page
       .locator(
-        ".guide .reply, .guide.is-waiting-screen, .guide.is-incoming-screen, .guide.is-resolved-screen, .stage--clarify .check-row, .stage--agreement",
+        ".guide .reply, .guide .proposal .btn, .guide.is-waiting-screen, .guide.is-incoming-screen, .guide.is-resolved-screen, .stage--clarify .check-row, .stage--agreement",
       )
       .first();
     await expect(screen).toBeVisible({ timeout: 20000 });
@@ -31,13 +31,9 @@ export async function resolveTogether(page: Page, remote?: Page) {
     }
     if (await page.locator(".stage--clarify .check-row").isVisible()) {
       await page.locator(".check-row input").click();
-      await expect(page.locator(".check-row input")).toBeChecked({
-        timeout: 8000,
-      });
-      await page.getByRole("button", { name: "Review agreement" }).click();
-      if (remote) {
-        const other = remote.getByRole("button", { name: "Review agreement" });
-        if (await other.isVisible()) await other.click();
+      if (!remote) {
+        await expect(page.locator(".check-row input")).toBeChecked();
+        await page.getByRole("button", { name: "Review agreement" }).click();
       }
       await expect(page.locator(".stage--agreement")).toBeVisible();
       return;
@@ -57,18 +53,20 @@ export async function resolveTogether(page: Page, remote?: Page) {
         await page.waitForTimeout(700);
         continue;
       }
-      if (!(await page.locator("[data-mediation-state='awaiting_local_confirmation']").isVisible())) {
+      if (
+        !(await page
+          .locator("[data-mediation-state='awaiting_local_confirmation']")
+          .isVisible())
+      ) {
+        // The composer and the next issue animate independently. Wait for a real
+        // choice so an entering question never triggers a stray live model call.
         const option = page.locator(".option-card:enabled").first();
-        if (await option.count()) {
-          await option.click();
-        } else {
-          await page
-            .getByLabel("Reply to mediator")
-            .fill("INR 5000 including delivery");
-          await page.getByRole("button", { name: "Send", exact: true }).click();
-        }
+        await expect(option).toBeVisible({ timeout: 12000 });
+        await option.click();
       }
-      const sendBtn = page.getByRole("button", { name: /^Send to Participant/i });
+      const sendBtn = page.getByRole("button", {
+        name: /^Send to Participant/i,
+      });
       await expect(sendBtn).toBeVisible({ timeout: 25000 });
       await sendBtn.click();
       await expect(page.locator(".guide.is-waiting-screen")).toBeVisible({
@@ -88,14 +86,8 @@ export async function resolveTogether(page: Page, remote?: Page) {
     // In-person shared-device turn-taking flow
     if (!(await page.locator(".proposal").isVisible())) {
       const option = page.locator(".option-card:enabled").first();
-      if (await option.count()) {
-        await option.click();
-      } else {
-        await page
-          .getByLabel("Reply to mediator")
-          .fill("INR 5000 including delivery");
-        await page.getByRole("button", { name: "Send", exact: true }).click();
-      }
+      await expect(option).toBeVisible({ timeout: 12000 });
+      await option.click();
     }
     const approve = page.locator(".proposal .btn");
     await expect(approve).toBeVisible({ timeout: 25000 });

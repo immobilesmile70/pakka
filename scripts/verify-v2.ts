@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs";
 const BASE = process.argv[2] || "http://localhost:3000";
 
 async function main() {
-  const output = process.env.PAKKA_SCREENSHOTS || "docs/screenshots";
+  const output = process.env.PAKKA_SCREENSHOTS || ".local/verify-v2";
   mkdirSync(output, { recursive: true });
   const browser = await chromium.launch({
     args: ["--disable-background-timer-throttling"],
@@ -278,6 +278,7 @@ async function main() {
     ).toBeVisible({
       timeout: 15000,
     });
+    await pageA.locator(".receipt-translations summary").click();
     await expect(pageA.locator("p[lang=hi]")).toContainText(/[\u0900-\u097f]/, {
       timeout: 35000,
     });

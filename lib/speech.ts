@@ -26,13 +26,19 @@ export async function translate(
   const client = sarvam();
   const translated = await Promise.all(
     chunks(text).map(async (part) => {
-      const reply = await client.text.translate({
+      const request = (model: "mayura:v1" | "sarvam-translate:v1") => client.text.translate({
         input: part,
         source_language_code:
           source === "auto" ? "auto" : code(source, "translate"),
         target_language_code: code(language, "translate"),
-        model: "mayura:v1",
+        model,
         mode: "formal",
+      });
+      // Retry only the failed chunk, once, on a transient upstream error.
+      const reply = await request("mayura:v1").catch(async (error: unknown) => {
+        if (![500, 502, 503, 504].includes((error as {statusCode?: number})?.statusCode ?? 0)) throw error;
+        await new Promise(resolve => setTimeout(resolve, 450));
+        return request(source === "auto" ? "mayura:v1" : "sarvam-translate:v1");
       });
       if (!reply.translated_text?.trim())
         throw new Problem("Translation was empty. Try again.", 502);

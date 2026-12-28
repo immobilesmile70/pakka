@@ -7,7 +7,7 @@ import { UI } from "../../lib/ui";
 import { message, post, LanguagePicker } from "../controls";
 import { VoiceCapture } from "./VoiceCapture";
 import { Presence } from "./Presence";
-import { Sheet } from "./Sheet";
+import { AnimatePresence, motion } from "motion/react";
 import { ReadoutPanel } from "./ReadoutPanel";
 
 export function RoomAccount({
@@ -45,7 +45,7 @@ export function RoomAccount({
   const g = guideUI[siteLanguage];
   const sideLetter = side === "a" ? "A" : "B";
   const [read, setRead] = useState(false);
-  const [details, setDetails] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
   const [preview, setPreview] = useState<{
     source: string;
     language: Language;
@@ -57,6 +57,14 @@ export function RoomAccount({
   useEffect(() => () => request.current?.abort(), []);
   const ready =
     preview && preview.source === text && preview.language === language;
+  useEffect(() => {
+    if (
+      !ready &&
+      !document.querySelector("dialog[open]") &&
+      window.matchMedia("(pointer: fine)").matches
+    )
+      field.current?.focus({ preventScroll: true });
+  }, [!!ready]);
   function interrupt() {
     request.current?.abort();
     setThinking(false);
@@ -72,7 +80,7 @@ export function RoomAccount({
         await post(
           "mediation/guide",
           { stage: "account", text, language },
-          ctrl.signal,
+          AbortSignal.any([ctrl.signal, AbortSignal.timeout(60000)]),
         )
       ).json();
       if (!ctrl.signal.aborted)
@@ -83,9 +91,8 @@ export function RoomAccount({
       if (!ctrl.signal.aborted) setThinking(false);
     }
   }
-  const capture = (simple: boolean) => (
+  const capture = (
     <VoiceCapture
-      simple={simple}
       language={language}
       siteLanguage={siteLanguage}
       side={side}
@@ -101,13 +108,13 @@ export function RoomAccount({
       amplitudeRef={amplitudeRef}
       onOpenDocument={() => {
         interrupt();
-        setDetails(false);
         onDocument();
       }}
     />
   );
   const input = (
     <textarea
+      ref={field}
       className="transcript-area"
       aria-label={g.submissionLabel(sideLetter)}
       maxLength={12000}
@@ -137,48 +144,78 @@ export function RoomAccount({
       <div className="guide-kicker">
         {side === "a" ? t.participantA : t.participantB} · {label}
       </div>
-      <h1 className="guide-title">
-        {ready ? g.understood : t.tellSideTitle}
-      </h1>
-      {ready ? (
-        <>
-          {preview.points.length > 0 && (
-            <ul className="interpretation" lang={language}>
-              {preview.points.map((point, i) => (
-                <li key={i}>{point}</li>
-              ))}
-            </ul>
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.div
+          className="guide-phase"
+          key={ready ? "review" : "capture"}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.22 }}
+        >
+          <h1 className="guide-title" aria-live="polite">
+            {ready ? g.understood : t.tellSideTitle}
+          </h1>
+          {ready ? (
+            <>
+              {preview.points.length > 0 && (
+                <ul className="interpretation" lang={language}>
+                  {preview.points.map((point, i) => (
+                    <li key={i}>{point}</li>
+                  ))}
+                </ul>
+              )}
+              <details className="source" open={!preview.points.length}>
+                <summary>{g.reviewExactWords}</summary>
+                <p>{text}</p>
+              </details>
+              <p className="guide-note">{g.lockExplanation}</p>
+              <button
+                className="btn btn--primary"
+                disabled={busy}
+                onClick={onLock}
+              >
+                <LockKeyhole size={16} />
+                {busy ? g.locking : g.lock}
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="guide-note">
+                <LockKeyhole size={14} /> {g.privateHint}
+              </p>
+              {capture}
+              <div className="account-input">
+                <LanguagePicker
+                  label={g.languageLabel(sideLetter)}
+                  language={language}
+                  change={(language) => {
+                    interrupt();
+                    change({ language });
+                  }}
+                />
+                {input}
+              </div>
+              {thinking && (
+                <span role="status" className="guide-note">
+                  {g.thinking}
+                </span>
+              )}
+              <button
+                className="btn btn--primary"
+                disabled={
+                  !thinking &&
+                  (recording || text.trim().length < 2 || text.length > 12000)
+                }
+                onClick={thinking ? interrupt : interpret}
+              >
+                {thinking ? g.cancelInterpretation : g.review}
+                <ArrowRight size={16} />
+              </button>
+            </>
           )}
-          <details className="source" open={!preview.points.length}>
-            <summary>{g.reviewExactWords}</summary>
-            <p>{text}</p>
-          </details>
-          <p className="guide-note">{g.lockExplanation}</p>
-          <button className="btn btn--primary" disabled={busy} onClick={onLock}>
-            <LockKeyhole size={16} />
-            {busy ? g.locking : g.lock}
-          </button>
-        </>
-      ) : (
-        <>
-          <p className="guide-note">
-            <LockKeyhole size={14} /> {g.privateHint}
-          </p>
-          {!details && capture(true)}
-          {!details && input}
-          <button
-            className="btn btn--primary"
-            disabled={
-              !thinking &&
-              (recording || text.trim().length < 2 || text.length > 12000)
-            }
-            onClick={thinking ? interrupt : interpret}
-          >
-            {thinking ? g.cancelInterpretation : g.review}
-            <ArrowRight size={16} />
-          </button>
-        </>
-      )}
+        </motion.div>
+      </AnimatePresence>
       {(failure || error) && (
         <p className="inline-error" role="alert">
           {failure || error}
@@ -188,19 +225,19 @@ export function RoomAccount({
         {failure && (
           <button
             className="text-action"
-            onClick={() => setPreview({ source: text, language, points: [] })}
+            onClick={() => {
+              setFailure("");
+              setPreview({ source: text, language, points: [] });
+            }}
           >
             {g.reviewOriginalOnly}
           </button>
         )}
-        {!busy && (
+        {!busy && ready && (
           <button
             className="text-action"
             disabled={recording}
-            onClick={() => {
-              interrupt();
-              setDetails(true);
-            }}
+            onClick={interrupt}
           >
             <PencilLine size={15} />
             {t.edit}
@@ -213,44 +250,18 @@ export function RoomAccount({
           </button>
         )}
       </div>
-      <Sheet
-        open={details}
-        onClose={() => {
-          onRecording(false);
-          setDetails(false);
-        }}
-        title={t.edit}
-        closeLabel={t.close}
-      >
-        <LanguagePicker
-          label={g.languageLabel(sideLetter)}
-          language={language}
-          change={(language) => change({ language })}
-        />
-        {capture(false)}
-        {input}
-        {text.trim() && (
-          <details onToggle={(e) => setRead(e.currentTarget.open)}>
-            <summary>{t.listenTranslate}</summary>
-            {read && (
-              <ReadoutPanel
-                text={text}
-                initial={language}
-                siteLanguage={siteLanguage}
-              />
-            )}
-          </details>
-        )}
-        <div className="sheet-actions">
-          <button
-            className="btn btn--primary"
-            disabled={recording}
-            onClick={() => setDetails(false)}
-          >
-            {g.done}
-          </button>
-        </div>
-      </Sheet>
+      {ready && text.trim() && (
+        <details onToggle={(e) => setRead(e.currentTarget.open)}>
+          <summary>{t.listenTranslate}</summary>
+          {read && (
+            <ReadoutPanel
+              text={text}
+              initial={language}
+              siteLanguage={siteLanguage}
+            />
+          )}
+        </details>
+      )}
     </div>
   );
 }

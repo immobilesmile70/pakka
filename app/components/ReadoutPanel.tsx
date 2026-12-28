@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Volume2 } from "lucide-react";
 import { LanguagePicker, message, post } from "../controls";
-import type { Language } from "../../lib/languages";
+import { languages, type Language } from "../../lib/languages";
 import { UI } from "../../lib/ui";
 import { dialogUI } from "../../lib/dialog-ui";
 
@@ -24,6 +24,7 @@ export function ReadoutPanel({
   const t = UI[uiLang];
   const d = dialogUI[uiLang];
   const [language, setLanguage] = useState<Language>(initial);
+  const [attempt, setAttempt] = useState(0);
   const [translated, setTranslated] = useState("");
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
@@ -59,7 +60,7 @@ export function ReadoutPanel({
       urlsRef.current.forEach((url) => URL.revokeObjectURL(url));
       urlsRef.current = [];
     };
-  }, [language, text]);
+  }, [language, text, attempt]);
 
   const play = async () => {
     const ctrl = new AbortController();
@@ -87,7 +88,15 @@ export function ReadoutPanel({
   };
 
   return (
-    <div className={compact ? "readout readout--compact" : "readout"}>
+    <div
+      className={compact ? "readout readout--compact" : "readout"}
+      data-ready={!!output}
+    >
+      {compact && output && (
+        <strong className="print-language">
+          {title} · {languages[language]}
+        </strong>
+      )}
       <div className="readout-head">
         {title && <span className="readout-title">{title}</span>}
         <LanguagePicker
@@ -97,12 +106,25 @@ export function ReadoutPanel({
           compact
         />
       </div>
-      <p className="readout-text" lang={language}>
-        {output || (!error ? d.translating : "")}
+      <p
+        className="readout-text"
+        lang={error && !output ? "en" : language}
+        aria-live="polite"
+      >
+        {output || (error ? text : d.translating)}
       </p>
       {error && (
         <p className="inline-error" role="alert">
-          {error}
+          {error}{" "}
+          {!output && (
+            <button
+              type="button"
+              className="text-action"
+              onClick={() => setAttempt((v) => v + 1)}
+            >
+              {t.retry}
+            </button>
+          )}
         </p>
       )}
       {audio.length ? (

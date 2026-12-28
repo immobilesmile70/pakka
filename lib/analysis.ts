@@ -81,12 +81,15 @@ export function cleanText(input: string): string {
 
 export function parseTaxMode(input: string): TaxMode {
   const s = cleanText(input).toLowerCase();
+  if (/\bno (?:gst|tax) extra\b/i.test(s)) return "inclusive";
   if (
     /\b(no gst|gst exempt|exempt from gst|tax exempt|zero tax|0%\s*gst)\b/i.test(
       s,
     )
   )
     return "exempt";
+  if (/(?:\b(?:koi\s+)?extra\s+(?:tax|gst)\s+nahi\b|no\s+extra\s+(?:tax|gst)|(?:gst|tax)\s+(?:is\s+)?not\s+extra)/i.test(s)) return "inclusive";
+  if (/(?:exclusive\s+of\s+(?:tax|gst)|(?:gst|tax)\s+(?:is\s+)?not\s+included)/i.test(s)) return "exclusive";
   if (
     /(?:\+\s*(?:\d+(?:\.\d+)?%\s*)?(?:gst|tax|igst|cgst|sgst)|(?:plus|add|adding|extra|excluding|excl\.?|without)\s*(?:\d+(?:\.\d+)?%\s*)?(?:gst|tax|igst|cgst|sgst)|(?:gst|tax)\s*(?:extra|excluded|exclusive|additional|separate|alag|bahar|लागू|अलग|अतिरिक्त))/i.test(
       s,
@@ -94,7 +97,7 @@ export function parseTaxMode(input: string): TaxMode {
   )
     return "exclusive";
   if (
-    /(?:(?:including|incl\.?|inclusive(?:\s+of)?|with)\s*(?:\d+(?:\.\d+)?%\s*)?(?:gst|tax|igst|cgst|sgst)|all[- ]?in(?:clusive)?|total\s+inclusive|(?:gst|tax)\s*(?:included|inclusive|sahit|समेत|सहित)|no extra tax)/i.test(
+    /(?:(?:including|incl\.?|inclusive(?:\s+of)?|with)\s*(?:\d+(?:\.\d+)?%\s*)?(?:gst|tax|igst|cgst|sgst)|\ball[- ]?in(?:clusive)?\b|total\s+inclusive|(?:gst|tax)\s*(?:included|inclusive|sahit|समेत|सहित)|no extra tax)/i.test(
       s,
     )
   )
@@ -108,6 +111,8 @@ export function parseGstRate(input: string): number | undefined {
   if (m1) return Number(m1[1]);
   const m2 = s.match(/(?:gst|tax|igst|vat)\s*(?:@|at|of|:)?\s*(\d+(?:\.\d+)?)\s*(?:%|percent|per\s*cent|फीसदी)/i);
   if (m2) return Number(m2[1]);
+  const extra = s.match(/(?:gst|tax)\s+extra\s+(\d+(?:\.\d+)?)\s*%/i);
+  if (extra) return Number(extra[1]);
   return undefined;
 }
 
@@ -141,7 +146,7 @@ export function parseMoney(input: string): MoneyValue | null {
 
   // Prefix currency: ₹5,000 / Rs. 1.2 lakh / INR 50k / $500
   const prefixRe = new RegExp(
-    `(${CURRENCY_WORDS_INR}|\\$|usd|€|eur|£|gbp)\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*(cr|crores?|lacs?|lakhs?|l|k|thousands?|hazaar|hazar|करोड़|लाख|हज़ार|हजार)?(?![a-z%])`,
+    `(?<![a-z])(${CURRENCY_WORDS_INR}|\\$|usd|€|eur|£|gbp)\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*(cr|crores?|lacs?|lakhs?|l|k|thousands?|hazaar|hazar|करोड़|लाख|हज़ार|हजार)?(?![a-z0-9%])`,
     "i",
   );
   const mPre = s.match(prefixRe);
@@ -244,14 +249,14 @@ export function parseDuration(
     teen: 3,
   };
   const m = s.match(
-    /(?<![a-z0-9.])(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|thirty|sixty|ninety|ek|do|teen|a)\s*[-\s]?(days?|din|दिन|weeks?|hafte|हफ्ते|months?|mahine|महीने|महीना|years?|saal|साल)(?![a-z])/i,
+    /(?<![a-z0-9.])(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|thirty|sixty|ninety|ek|do|teen|a)\s*[-\s]?(days?|din|दिन|दिवस|ദിവസം|weeks?|hafte|हफ्ते|months?|mahine|महीने|महीना|years?|saal|साल)(?![a-z])/i,
   );
   if (!m) return null;
   const raw = m[1].toLowerCase();
   const value = wordNum[raw] ?? Number(raw);
   if (!Number.isFinite(value) || value <= 0) return null;
   const u = m[2].toLowerCase();
-  if (/^(days?|din|दिन)$/.test(u))
+  if (/^(days?|din|दिन|दिवस|ദിവസം)$/.test(u))
     return { value, unit: "day", daysApprox: value, exactDays: value };
   if (/^(weeks?|hafte|हफ्ते)$/.test(u))
     return { value, unit: "week", daysApprox: value * 7, exactDays: value * 7 };
@@ -413,7 +418,7 @@ export function parseDate(input: string): string | null {
 }
 
 const VAGUE_RE =
-  /(?:\b(?:soon|asap|tbd|tba|tentative(?:ly)?|approx(?:imately)?|around|roughly|maybe|probably|possibly|flexible|reasonable|normal\s+wear|standard\s+(?:quality|terms|rates?)|as\s+needed|as\s+applicable|as\s+required|if\s+needed|at\s+actuals?|actuals?|subject\s+to|depending\s+on|best\s+effort|month\s+end|end\s+of\s+(?:the\s+)?month|end\s+of\s+week|early\s+next|before\s+(?:diwali|festival|holi|christmas|new\s+year)|later|eventually|whenever|roughly|ish|etc\.?)\b|lagbhag|dekh\s*lenge|baad\s*mein|shayad|लगभग|जल्द|आसपास|शायद|बाद\s*में|सुमारे|సుమారు|சுமார்|প্রায়|ਲਗਭਗ|સુમારે|ସୁମାର|ഏകദേശം|unclear|unspecified|not\s+specified|to\s+be\s+decided)/i;
+  /(?:\b(?:soon|asap|tbd|tba|tentative(?:ly)?|when\s+convenient|as\s+convenient|depends\s+on|approx(?:imately)?|around|roughly|maybe|probably|possibly|flexible|reasonable|normal\s+wear|standard\s+(?:quality|terms|rates?)|as\s+needed|as\s+applicable|as\s+required|if\s+needed|at\s+actuals?|actuals?|subject\s+to|depending\s+on|best\s+effort|month\s+end|end\s+of\s+(?:the\s+)?month|end\s+of\s+week|early\s+next|before\s+(?:diwali|festival|holi|christmas|new\s+year)|later|eventually|whenever|roughly|ish|etc\.?)\b|lagbhag|dekh\s*lenge|baad\s*mein|shayad|लगभग|जल्द|आसपास|शायद|बाद\s*में|सुमारे|సుమారు|சுமார்|প্রায়|ਲਗਭਗ|સુમારે|ସୁମାର|ഏകദേശം|unclear|unspecified|not\s+specified|to\s+be\s+decided)/i;
 
 export function hasVagueMarker(input: string): boolean {
   return VAGUE_RE.test(cleanText(input));
@@ -475,6 +480,69 @@ function polarityCheck(
   return null;
 }
 
+// A matching first number must not hide a second obligation in the same clause.
+const conditions: [string, RegExp][] = [
+  ["source files", /\b(?:(?:editable|source|figma|raw)\s+(?:source\s+)?files?|editable\s+assets?)\b/i],
+  ["warranty", /\b(?:warrant(?:y|ies)|guarantee)\b/i],
+  ["lock-in", /\block[-\s]?in\b/i],
+  ["late fee", /\b(?:late (?:payment )?(?:fee|penalty)|penalty for delay)\b/i],
+  ["refund", /\b(?:refund(?:able|ability)?|money back|deposit (?:is )?returned|paid back)\b/i],
+  ["travel expenses", /\b(?:travel|transport)\s+(?:expenses|costs?|charges?)\b/i],
+  ["delivery cost", /(?:\b(?:delivery|shipping|freight)\s+(?:charges?|fees?|is\s+free|included|free|extra|₹)|\b(?:free|paid|plus)\s+(?:delivery|shipping)|ডেলিভারি\s+ফ্রি|டெலிவரி\s+இலவசம்|मुफ्त डिलीवरी)/i],
+];
+
+export function hasMultipleAmounts(value: string) {
+  const first = parseMoney(value);
+  return !!first && !!parseMoney(cleanText(value).replace(first.raw, " "));
+}
+
+function compareConditions(a: string, b: string): DeterministicCheck | undefined {
+  const discrepancy = (key: string, reason: string, status: TermStatus = "conflicting"): DeterministicCheck =>
+    ({ status, confidence: 0.9, reason, matchedBy: ["condition:" + key] });
+
+  for (const [key, pattern] of conditions) {
+    if (pattern.test(a) !== pattern.test(b))
+      return discrepancy(key, "Only one account specifies " + key + ". Check the original wording.", "missing");
+  }
+  const unit = /\bper\s+(hour|day|week|month|year|item|unit|piece|kg)\b/i;
+  const unitA = a.match(unit)?.[1].toLowerCase();
+  const unitB = b.match(unit)?.[1].toLowerCase();
+  if (!!unitA !== !!unitB && parseMoney(a) && parseMoney(b))
+    return discrepancy("rate", "Only one account specifies the billing unit.", "missing");
+  if (unitA && unitB && unitA !== unitB)
+    return discrepancy("rate", "Different billing units: per " + unitA + " vs per " + unitB + ".");
+
+  const event = /\b(before|after|on)\s+(?:the\s+)?(delivery|handover|signing|approval|completion|launch)\b/i;
+  const eventA = a.toLowerCase().match(event);
+  const eventB = b.toLowerCase().match(event);
+  if (eventA && eventB && (eventA[2] !== eventB[2] || eventA[1] !== eventB[1]))
+    return discrepancy("timing", "Timing differs: " + eventA[0] + " vs " + eventB[0] + ".");
+
+  const qtyA = parseQuantity(a), qtyB = parseQuantity(b);
+  if (qtyA && qtyB && qtyA.unit === qtyB.unit && qtyA.count !== qtyB.count)
+    return discrepancy("quantity", "Different quantities: " + qtyA.count + " vs " + qtyB.count + " " + qtyA.unit + "(s).");
+
+  const durationA = parseDuration(a), durationB = parseDuration(b);
+  if (durationA && durationB && durationA.unit === durationB.unit && durationA.value !== durationB.value)
+    return discrepancy("duration", "Durations differ: " + durationA.value + " vs " + durationB.value + " " + durationA.unit + "(s).");
+
+  const dateA = parseDate(a), dateB = parseDate(b);
+  if (dateA && dateB && dateA !== dateB)
+    return discrepancy("date", "The stated dates differ. Check the deadline.", dateA.includes("XXXX") !== dateB.includes("XXXX") ? "needs_confirmation" : "conflicting");
+
+  if (parseMoney(a) && parseMoney(b)) {
+    const percentages = (s: string) => Array.from(s.matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b)/gi), m => Number(m[1]));
+    const ratesA = percentages(a), ratesB = percentages(b);
+    if (Math.max(ratesA.length, ratesB.length) > 1 && ratesA.join() !== ratesB.join())
+      return discrepancy("schedule", "The stated percentages or their order differ. Check the payment schedule and tax.", "needs_confirmation");
+    const pctA = parsePercent(a), pctB = parsePercent(b);
+    if (pctA !== pctB && parseGstRate(a) === undefined && parseGstRate(b) === undefined)
+      return discrepancy("percentage", "The quoted price matches, but the payment percentages differ or are unstated.", pctA === null || pctB === null ? "missing" : "conflicting");
+    if (!!dateA !== !!dateB || !!durationA !== !!durationB || !!qtyA !== !!qtyB || !!eventA !== !!eventB)
+      return discrepancy("qualifier", "A quantity or timing condition appears on only one side. Check both accounts.", "needs_confirmation");
+  }
+}
+
 export function compareDeterministic(term: {
   topic: string;
   a: string;
@@ -513,10 +581,10 @@ export function compareDeterministic(term: {
     (taxB === "inclusive" && taxA === "exclusive")
   ) {
     matchedBy.push("tax:mode-conflict");
-    const explicitRate = gstRateA ?? gstRateB;
-    const baseMoney = moneyA ?? moneyB;
+    const explicitRate = taxA === "exclusive" ? gstRateA : gstRateB;
+    const baseMoney = moneyA && moneyB && moneyA.currency === moneyB.currency && moneyA.amount === moneyB.amount ? moneyA : null;
     let financialImpact: FinancialImpact | undefined;
-    if (explicitRate !== undefined && baseMoney) {
+    if (explicitRate !== undefined && explicitRate <= 100 && baseMoney && !hasMultipleAmounts(a) && !hasMultipleAmounts(b)) {
       const taxAmt = Math.round(baseMoney.amount * explicitRate) / 100;
       const total = baseMoney.amount + taxAmt;
       financialImpact = {
@@ -533,11 +601,19 @@ export function compareDeterministic(term: {
       reason:
         explicitRate !== undefined
           ? `One side is tax-inclusive and the other adds ${explicitRate}% tax on top.`
-          : "One side is tax-inclusive and the other treats tax as extra. Tax rate is not stated on both sides.",
+          : "One side is tax-inclusive and the other treats tax as extra. Confirm the rate and base price.",
       financialImpact,
       matchedBy,
     };
   }
+
+  const polarity = polarityCheck(a, b, term.topic);
+  if (polarity) return polarity;
+  const secondary = compareConditions(a, b);
+  if (secondary && (!moneyA || !moneyB || (moneyA.amount === moneyB.amount && moneyA.currency === moneyB.currency))) return secondary;
+
+  if (moneyA && moneyB && (hasMultipleAmounts(a) || hasMultipleAmounts(b)))
+    return {status: "needs_confirmation", confidence: 0.9, reason: "Confirm each amount and what it covers.", matchedBy: ["money:multiple"]};
 
   // 3. Monetary comparison
   if (moneyA && moneyB) {
@@ -571,13 +647,13 @@ export function compareDeterministic(term: {
       (taxA === "exclusive" && taxB === "unspecified") ||
       (taxB === "exclusive" && taxA === "unspecified")
     ) {
-      const explicitRate = gstRateA ?? gstRateB;
+      const explicitRate = taxA === "exclusive" ? gstRateA : gstRateB;
       const taxAmt =
-        explicitRate !== undefined
+        explicitRate !== undefined && explicitRate <= 100
           ? Math.round(moneyA.amount * explicitRate) / 100
           : undefined;
       return {
-        status: "conflicting",
+        status: "missing",
         confidence: 0.93,
         reason:
           explicitRate !== undefined
@@ -604,7 +680,7 @@ export function compareDeterministic(term: {
         status: "conflicting",
         confidence: 0.97,
         reason: `GST rate differs: ${gstRateA}% vs ${gstRateB}%.`,
-        financialImpact: {
+        financialImpact: taxA !== "exclusive" || taxB !== "exclusive" || Math.max(gstRateA,gstRateB)>100 ? undefined : {
           summary: `Tax rate gap of ${diffRate}% equals ${formatMoney(diffAmt, moneyA.currency)} on ${formatMoney(moneyA.amount, moneyA.currency)}.`,
           formula: `${formatMoney(moneyA.amount, moneyA.currency)} × |${gstRateB}% − ${gstRateA}%| = ${formatMoney(diffAmt, moneyA.currency)}`,
           amountDiff: diffAmt,
@@ -613,6 +689,11 @@ export function compareDeterministic(term: {
         },
         matchedBy: [...matchedBy, "tax:rate-diff"],
       };
+    }
+    if (taxA !== taxB || (gstRateA === undefined) !== (gstRateB === undefined)) {
+      const missing = taxA === "unspecified" || taxB === "unspecified" || taxA === taxB;
+      return { status: missing ? "missing" : "conflicting", confidence: 0.94,
+        reason: missing ? "One side omits the tax treatment or rate." : "Tax treatment differs.", matchedBy: ["tax:details"] };
     }
     // Check qualifiers / polarity on both canonical values AND verbatim source excerpts
     // in case extraction over-normalized away "non-refundable", "around", "approximately", etc.
@@ -638,7 +719,7 @@ export function compareDeterministic(term: {
     };
   }
 
-  // 4. Percentage comparison
+  // 4. Check Percentage comparison
   const pctA = parsePercent(a);
   const pctB = parsePercent(b);
   if (pctA !== null && pctB !== null) {
@@ -702,7 +783,7 @@ export function compareDeterministic(term: {
       };
     }
     // 1 month vs 30 days (or 2 months vs 60 days): calendar variance — never silently conflate!
-    if (Math.abs(durA.daysApprox - durB.daysApprox) <= 2) {
+    if ((durA.exactDays === undefined || durB.exactDays === undefined) && Math.abs(durA.daysApprox - durB.daysApprox) <= 2) {
       return {
         status: "needs_confirmation",
         confidence: 0.8,
@@ -776,9 +857,6 @@ export function compareDeterministic(term: {
     };
   }
 
-  // 8. Polarity / negation conflicts (e.g. refundable vs non-refundable, included vs extra)
-  const pol = polarityCheck(a, b, term.topic);
-  if (pol) return pol;
 
   // 9. Tax mode stated only on one side without money value in this row
   if (taxA !== "unspecified" && taxB === "unspecified") {
@@ -838,25 +916,26 @@ export function enrichFinancialImpacts<
   },
 >(terms: T[]): T[] {
   // Find unambiguous base project/total/rent amounts explicitly stated
-  const alignedTotal = terms.find(
+  const totals = terms.filter(
     (t) =>
       /(total|price|cost|fee|amount|budget|quote|charge|kitna|rate)/i.test(
         t.topic,
       ) &&
-      !/(deposit|advance|monthly|rent|unit|per\s)/i.test(t.topic) &&
+      !/(deposit|advance|monthly|rent|unit|per\s|late|penalty|delivery|shipping|hourly|daily)/i.test(t.topic) &&
+      !/(?:\bper\s+|\/\s*(?:hour|unit|day|piece|kg))/i.test(t.a) && !hasMultipleAmounts(t.a) &&
       t.status === "aligned" &&
       parseMoney(t.a),
   );
-  const baseTotalMoney = alignedTotal ? parseMoney(alignedTotal.a) : null;
+  const baseTotalMoney = totals.length === 1 ? parseMoney(totals[0].a) : null;
 
-  const monthlyRent = terms.find(
+  const rents = terms.filter(
     (t) =>
-      /(monthly\s+rent|rent)/i.test(t.topic) &&
+      /\brent\b/i.test(t.topic) && /month|\/mo\b/i.test(t.topic + " " + t.a) &&
       !/(deposit|notice|advance)/i.test(t.topic) &&
       t.status === "aligned" &&
       parseMoney(t.a),
   );
-  const rentMoney = monthlyRent ? parseMoney(monthlyRent.a) : null;
+  const rentMoney = rents.length === 1 ? parseMoney(rents[0].a) : null;
 
   return terms.map((term) => {
     if (term.financialImpact || term.status === "aligned") return term;
@@ -909,10 +988,10 @@ export function enrichFinancialImpacts<
       const rateB = parseGstRate(term.b) ?? parsePercent(term.b);
       const modeA = parseTaxMode(term.a);
       const modeB = parseTaxMode(term.b);
-      const rate = rateA ?? rateB;
+      const rate = modeA === "exclusive" ? rateA : rateB;
       if (
         rate !== null &&
-        rate !== undefined &&
+        rate !== undefined && rate <= 100 &&
         ((modeA === "exclusive" && modeB !== "exclusive") ||
           (modeB === "exclusive" && modeA !== "exclusive"))
       ) {

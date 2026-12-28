@@ -3,6 +3,7 @@ import {
   enrichFinancialImpacts,
   checkResolutionDraft,
   formatMoney,
+  hasMultipleAmounts,
   parseMoney,
 } from "./analysis";
 import { statusRank, type Row } from "./summary";
@@ -92,6 +93,7 @@ export function calculate(value: string) {
   const money = parseMoney(value);
   if (
     !money ||
+    hasMultipleAmounts(value) ||
     money.taxMode !== "exclusive" ||
     !money.gstRate ||
     money.gstRate > 100

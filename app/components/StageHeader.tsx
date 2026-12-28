@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "motion/react";
 import { Globe } from "lucide-react";
 import { LanguagePicker } from "../controls";
 import type { Language } from "../../lib/languages";
@@ -46,9 +47,12 @@ export function StageHeader({
         </div>
       )}
 
-      {stepLabel && typeof stepIndex === "number" && typeof stepTotal === "number" ? (
+      {stepLabel &&
+      typeof stepIndex === "number" &&
+      typeof stepTotal === "number" ? (
         <div
           className="stage-indicator"
+          role="group"
           aria-label={
             stepAria
               ? stepAria(stepIndex + 1, stepTotal, stepLabel)
@@ -66,10 +70,20 @@ export function StageHeader({
                       ? "dot active"
                       : "dot"
                 }
-              />
+              >
+                {i === stepIndex && (
+                  <motion.span
+                    className="current-step"
+                    layoutId="current-step"
+                    transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+                  />
+                )}
+              </span>
             ))}
           </div>
-          <span className="stage-label">{stepLabel}</span>
+          <span className="stage-label" aria-live="polite">
+            {stepLabel}
+          </span>
         </div>
       ) : (
         <div />

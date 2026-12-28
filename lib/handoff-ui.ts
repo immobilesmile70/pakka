@@ -69,7 +69,7 @@ export const handoffUI: Record<Language, HandoffStrings> = {
     declineProposal: "Decline without counteroffer",
     draftKicker: "Ready to send",
     draftPrompt: (other) =>
-      `I’ll send this proposed wording to ${other} for confirmation.`,
+      `Send this wording to ${other} for approval?`,
     draftGstPrompt: (total, other) =>
       `That totals ${total} including GST. Send this to ${other} for confirmation?`,
     sendTo: (other) => `Send to ${other}`,
@@ -85,7 +85,7 @@ export const handoffUI: Record<Language, HandoffStrings> = {
     continueNow: "Continue",
     reconnectingTitle: "Reconnecting to the room…",
     reconnectingSub:
-      "Your proposal is safe on the server. We’ll sync automatically when back online.",
+      "Keep this tab open. We’ll check the latest room state when you’re back online.",
     retrySync: "Retry sync",
     proposalSentNotice: (other) =>
       `Your proposal has been sent to ${other}. We’ll continue when they respond.`,

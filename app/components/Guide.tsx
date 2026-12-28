@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUp,
+  ArrowUpRight,
   Check,
   ChevronDown,
   Languages,
@@ -90,6 +91,7 @@ type Props = {
   onDetails: () => void;
   onTalk?: () => void;
   onNext: () => void;
+  demo?: boolean;
   onDemo?: () => void;
   busy: boolean;
   error: string;
@@ -165,6 +167,7 @@ export function Guide(p: Props) {
       setFacilitatorLine("");
       setShowOriginals(false);
       setTranslation("");
+      setReply("");
       if (!proposal) {
         onCounteringChange(null);
       } else if (proposal.id !== counteringProposalId) {
@@ -305,21 +308,22 @@ export function Guide(p: Props) {
 
   const isLocalConfirm = !!activeDraft && !isWaitingScreen && !isIncomingScreen;
   const isResolvedView = !!resolvedBeat && !proposal;
-  const hideComposer = isWaitingScreen || isIncomingScreen || isResolvedView;
+  const hideComposer = isWaitingScreen || isIncomingScreen || isResolvedView || (!isOnline && !!proposal);
 
   // Interrupt playback whenever switching into waiting/incoming screen.
   useEffect(() => {
-    if (isWaitingScreen || isIncomingScreen) {
+    if (hideComposer) {
+      rec.discard();
       ctrl.current?.abort();
       silence();
       setSpeaking(false);
       setThinking(false);
       setDrafting(false);
     }
-  }, [isWaitingScreen, isIncomingScreen]);
+  }, [hideComposer]);
 
   const displayedProposalValue =
-    activeDraft?.value ?? proposal?.value ?? row?.value ?? "";
+    (isIncomingScreen || (isWaitingScreen && proposal?.approvals[actor]) ? proposal?.value : activeDraft?.value) ?? proposal?.value ?? row?.value ?? "";
   const price =
     displayedProposalValue &&
     (isLocalConfirm || isWaitingScreen || isIncomingScreen || !!proposal)
@@ -391,6 +395,7 @@ export function Guide(p: Props) {
 
   useEffect(() => {
     setTranslation("");
+    setTranslating(false);
     if (language === "en" || !isDynamicQuestion || hideComposer) return;
     const abort = new AbortController();
     setTranslating(true);
@@ -544,6 +549,11 @@ export function Guide(p: Props) {
     interrupt();
     p.onClearError?.();
     if (!text.trim() || busy || hideComposer) return;
+    // Explicit send commands work without a model. A question or correction cannot send a draft.
+    if (activeDraft && isOnline && /^(?:yes[, ]+)?(?:please )?send (?:it|this|the proposal)[.!]?$/i.test(text.trim())) {
+      await handleConfirmSend();
+      return;
+    }
     setReply(text);
     setThinking(true);
     setDrafting(true);
@@ -586,7 +596,7 @@ export function Guide(p: Props) {
                 draft: activeDraft?.value ?? proposal?.value,
               }),
         }),
-        signal: request.signal,
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(60000)]),
       });
       const action = await response.json();
       if (request.signal.aborted) return;
@@ -602,6 +612,8 @@ export function Guide(p: Props) {
         throw new Error(g.reviewCurrentTerm);
 
       if (action.action === "propose") {
+        if (action.index !== index || !action.value?.trim() || action.value.length > 400)
+          throw new Error(g.exactWordingPrompt);
         if (isOnline) {
           // Stage as a local draft first; Participant A explicitly confirms sending!
           onLocalDraftChange({
@@ -611,7 +623,7 @@ export function Guide(p: Props) {
             source: text,
           });
           setFacilitatorLine(
-            action.reply || h.draftPrompt(participant(other)),
+            h.draftPrompt(participant(other)),
           );
           setReply("");
           return;
@@ -626,11 +638,6 @@ export function Guide(p: Props) {
         return;
       }
 
-      if (action.action === "confirm_send" && activeDraft) {
-        await handleConfirmSend();
-        return;
-      }
-
       if (action.action === "cancel_draft") {
         onLocalDraftChange(null);
         setFacilitatorLine("");
@@ -638,15 +645,10 @@ export function Guide(p: Props) {
         return;
       }
 
-      if (action.action === "accept_proposal" && proposal && isOnline) {
-        await handleAcceptIncoming();
-        return;
-      }
-
       if (action.action === "counteroffer" && proposal && isOnline) {
         onCounteringChange(proposal.id);
         setReply("");
-        setFacilitatorLine(action.reply || h.counterQuestion);
+        setFacilitatorLine(h.counterQuestion);
         return;
       }
 
@@ -694,8 +696,7 @@ export function Guide(p: Props) {
       }
 
       setFeedback(
-        action.reply ||
-          (activeDraft
+        (activeDraft
             ? h.draftPrompt(participant(other))
             : proposal
               ? g.useApproveOrChange
@@ -714,6 +715,7 @@ export function Guide(p: Props) {
   // Pick one participant's original statement cleanly as a draft (zero modal needed).
   function pickSideWording(text: string) {
     if (!text.trim() || busy || hideComposer) return;
+    p.onClearError?.();
     interrupt();
     if (isOnline) {
       onLocalDraftChange({
@@ -777,6 +779,9 @@ export function Guide(p: Props) {
       }
       data-mediation-state={mediationState}
     >
+      <span className="sr-only" role="status" aria-atomic="true">
+        {isIncomingScreen && proposal ? h.proposalFrom(participant(proposal.by)) + " · " + row.topic + " · " + proposal.value : isWaitingScreen ? (proposal?.approvals[actor] ? h.waitingHeadline(participant(other)) : h.sendingProposal) : isResolvedView ? h.agreedHeadline(resolvedBeat.topic) : ""}
+      </span>
       {/* Persistent visual anchor: never unmounts across states */}
       <Presence state={presenceState} amplitudeRef={p.amplitudeRef} />
 
@@ -812,7 +817,7 @@ export function Guide(p: Props) {
       </AnimatePresence>
 
       {/* Main choreographed stage content */}
-      <div className="guide-stage-slot">
+      <motion.div className="guide-stage-slot" layout="position" transition={{layout:{ duration:0.25, ease }}}>
         <AnimatePresence mode="wait" initial={false}>
           {/* 1. Brief Resolved Confirmation Beat */}
           {isResolvedView ? (
@@ -836,9 +841,9 @@ export function Guide(p: Props) {
               <h1 className="guide-title" aria-live="polite">
                 {h.agreedHeadline(resolvedBeat.topic)}
               </h1>
-              <p className="proposal-hero-value is-agreed">
+              <motion.p className="proposal-hero-value is-agreed" layoutId="proposal-wording">
                 {resolvedBeat.value}
-              </p>
+              </motion.p>
               <p className="guide-note">{h.advancingNext}</p>
               <button
                 type="button"
@@ -881,7 +886,7 @@ export function Guide(p: Props) {
                 </motion.div>
               )}
 
-              <p className="guide-note waiting-support">{h.waitingSupport}</p>
+              {proposal?.approvals[actor] && <p className="guide-note waiting-support">{h.waitingSupport}</p>}
 
               {problem && !reconnecting && (
                 <p role="alert" className="inline-error">
@@ -919,8 +924,8 @@ export function Guide(p: Props) {
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.34, ease }}
             >
-              <span className="guide-kicker">
-                {h.proposalFrom(participant(proposal.by))}
+              <span className="guide-kicker" role="status">
+                {h.proposalFrom(participant(proposal.by))} · {row.topic}
               </span>
 
               <motion.div
@@ -1000,13 +1005,15 @@ export function Guide(p: Props) {
             /* 4. Active Discussion / Local Confirmation / Counteroffer / In-Person */
             <motion.div
               key={screenKey}
+              layout="position"
               className="guide-phase"
               initial={{ opacity: 0, y: 11 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -9 }}
-              transition={{ duration: 0.26, ease }}
+              transition={{ duration: 0.21, ease }}
             >
               <div className="guide-kicker" role="status">
+                {p.demo && <>{tx.demoModeBadge} · </>}
                 {thinking || rec.state === "loading" ? (
                   g.thinking
                 ) : recording ? (
@@ -1072,7 +1079,7 @@ export function Guide(p: Props) {
                     className="proposal-hero"
                     transition={{ type: "spring", stiffness: 320, damping: 32 }}
                   >
-                    <strong className="proposal-hero-value">
+                    <strong dir="auto" className="proposal-hero-value">
                       {activeDraft.value}
                     </strong>
                     {price && (
@@ -1129,11 +1136,11 @@ export function Guide(p: Props) {
                 </div>
               ) : !isOnline && proposal ? (
                 /* In-person shared-device turn-taking proposal card (preserved!) */
-                <div className="proposal">
-                  <small>
+                <motion.div layout="position" className="proposal">
+                  <small className="sr-only">
                     {participant(proposal.by)} · {g.proposedWording}
                   </small>
-                  <strong>{proposal.value}</strong>
+                  <motion.strong layoutId="proposal-wording">{proposal.value}</motion.strong>
                   {price && (
                     <span>
                       {price.formula} = <b>{price.total}</b>
@@ -1166,6 +1173,8 @@ export function Guide(p: Props) {
                       )}
                     </small>
                   )}
+                  <div className="guide-tools">
+                  <button className="text-action" type="button" onClick={p.onDetails}>{t.details}</button>
                   <button
                     type="button"
                     className="text-action"
@@ -1174,12 +1183,13 @@ export function Guide(p: Props) {
                   >
                     {g.dismiss}
                   </button>
-                </div>
+                  </div>
+                </motion.div>
               ) : row.value && !isCountering ? (
                 <p className="guide-note">{row.value}</p>
               ) : !isCountering ? (
                 /* Compact A/B comparison statements — clickable to draft immediately */
-                <div className="alternatives">
+                <div className="alternatives" role="group" aria-label={g.propose}>
                   {(["a", "b"] as const).map((side) => {
                     const text = row[side];
                     const formatted =
@@ -1191,10 +1201,11 @@ export function Guide(p: Props) {
                         key={side}
                         type="button"
                         className={"option-card option-" + side}
-                        disabled={!text.trim() || busy}
+                        title={text.trim() ? g.propose : undefined}
+                        disabled={!text.trim() || disabled || thinking}
                         onClick={() => pickSideWording(formatted)}
                       >
-                        <small>{participant(side)}</small>
+                        <small>{participant(side)}{text.trim() && <ArrowUpRight aria-hidden="true" size={15} />}</small>
                         <strong>{formatted}</strong>
                       </button>
                     );
@@ -1242,7 +1253,7 @@ export function Guide(p: Props) {
                 </div>
               )}
 
-              {!isOnline && !proposal && !isLocalConfirm && (
+              {!isOnline && !p.demo && !proposal && !isLocalConfirm && (
                 <button
                   type="button"
                   className="text-action speaker-turn"
@@ -1260,7 +1271,7 @@ export function Guide(p: Props) {
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
+      </motion.div>
 
       {/* Canonical voice/text composer — collapses smoothly away during waiting/incoming/resolved */}
       <AnimatePresence initial={false}>
@@ -1317,6 +1328,7 @@ export function Guide(p: Props) {
                 }
                 maxLength={2000}
                 value={reply}
+                onKeyDown={(e) => { if (e.key === "Enter" && e.nativeEvent.isComposing) e.preventDefault(); }}
                 disabled={disabled}
                 onChange={(e) => {
                   interrupt();
@@ -1366,6 +1378,11 @@ export function Guide(p: Props) {
             {problem && (
               <p role="alert" className="inline-error">
                 {problem}
+                {reply.trim() && reply.trim().length <= 400 && !disabled && !thinking && (
+                  <button type="button" className="text-action" onClick={() => { pickSideWording(reply); setReply(""); }}>
+                    {g.propose} · {g.reviewExactWords}
+                  </button>
+                )}
                 {problem.toLowerCase().includes("microphone") && (
                   <span> · {h.speakOrTypeHint}</span>
                 )}

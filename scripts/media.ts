@@ -7,6 +7,7 @@ async function main() {
     throw Error("Run npm run languages -- en to generate the test recording.");
   const browser = await chromium.launch({
     args: [
+      "--disable-webgl",
       "--use-fake-ui-for-media-stream",
       "--use-fake-device-for-media-stream",
       "--use-file-for-fake-audio-capture=" + wav,
@@ -68,7 +69,7 @@ async function main() {
     await button("Continue to comparison").click();
     const reply = await comparison;
     if (!reply.ok()) throw Error((await reply.json()).error);
-    await expect(button("Edit")).toBeVisible({timeout:100000});
+    await expect(button("Details")).toBeVisible({timeout:100000});
     expect(requests.some((s) => s.startsWith("/api/voice"))).toBe(false);
     if (process.argv.includes("--voice")) {
       await button("Talk to Mediator").click();
@@ -117,17 +118,15 @@ async function main() {
         await button("Close mediator").click();
       }
     }
-    await button("Edit").click();
+    await button("Details").click();
     await button("Dictate correction").click();
     await stop();
     const field = page.getByLabel("Spoken correction");
     await expect(field).toBeVisible({ timeout: 45000 });
     const value = await field.inputValue();
     await button("Apply").click();
-    await expect(
-      page.getByRole("textbox", { name: /Agreed/ }),
-    ).toHaveValue(value);
-    await button("Close").click();
+    await expect(page.locator(".proposal strong")).toHaveText(value);
+    await button("Dismiss proposal").click();
     expect(requests).not.toContain("/api/dub");
     await button("Translate recording").click();
     await page.getByLabel("Recording for dubbing").setInputFiles(wav);

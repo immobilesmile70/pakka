@@ -37,6 +37,7 @@ export function RoomInviteView({
 }) {
   const g = guideUI[siteLanguage];
   const [copied, setCopied] = useState(false);
+  const link = useRef<HTMLInputElement>(null);
 
   async function copyLink() {
     try {
@@ -44,6 +45,8 @@ export function RoomInviteView({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
+      link.current?.focus();
+      link.current?.select();
       onCopyFallback?.();
     }
   }
@@ -71,6 +74,7 @@ export function RoomInviteView({
           </label>
           <input
             id={`invite-${roomId}`}
+            ref={link}
             readOnly
             className="text-input room-link-input"
             value={inviteUrl}
@@ -176,7 +180,6 @@ export function RoomSetupForm({
 
   return (
     <div className="room-setup">
-      <p className="sheet-copy">{g.roomSubtitle}</p>
       {modeInfo?.supportsLiveSync && (
         <div className="segmented" role="tablist" aria-label={g.room}>
           <button
@@ -212,6 +215,7 @@ export function RoomSetupForm({
             maxLength={100}
             placeholder={g.roomTitlePlaceholder}
             value={label}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && !busy && modeInfo?.supportsLiveSync) void createLive(); }}
             onChange={(e) => setLabel(e.target.value)}
           />
 
@@ -268,10 +272,13 @@ export function RoomSetupForm({
             <input
               id="room-join-code"
               className="text-input"
+              autoFocus
+              autoCapitalize="characters"
               maxLength={12}
+              onKeyDown={(e) => { if (e.key === "Enter" && /^[A-Z0-9]{6,12}$/.test(joinCode.trim())) onJoinCode(joinCode.trim()); }}
               placeholder={g.joinCodePlaceholder}
               value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+              onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/\s/g, ""))}
             />
             <button
               type="button"

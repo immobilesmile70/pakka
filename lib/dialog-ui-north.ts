@@ -136,8 +136,8 @@ export const DIALOG_UI_NORTH: Record<
     privacyLimitsTab: "Privacy & limits",
     howSteps: [
       "Create an Online room (shareable link & QR code) or use In person mode. Each person speaks or types their understanding privately.",
-      "Both submissions stay locked and hidden server-side until both participants finish. Only then does PAKKA? compare them.",
-      "Deterministic checks catch exact money, tax, date, duration, and quantity gaps; Sarvam Prism detects ambiguity; Token Factory independently audits omissions and errors.",
+      "Start separately so neither person copies the other’s assumptions. In a live room, the server shows both accounts only after both locks.",
+      "Choose one version, or say or type a change. Check the original words in Details before approving.",
       "Resolve one item at a time by voice or text, confirm the exact same version together, and save a bilingual printable receipt. Any edit clears both confirmations.",
     ],
     techIntro:
@@ -166,7 +166,7 @@ export const DIALOG_UI_NORTH: Record<
       },
       {
         title: "Blind room storage.",
-        body: "Live rooms expire after 24h. On stateless deployments without Redis/KV, PAKKA? uses AES-256-GCM encrypted sealed links — Participant A’s text is never readable until Participant B locks their side.",
+        body: "Keep the invite private. The first person to claim B can see both accounts after both locks. Live rooms expire after 6 hours without a second seat or after confirmation, otherwise after 24 hours of inactivity. A sealed link opens a shared review on one device.",
       },
       { title: "Not legal advice.", body: "" },
     ],

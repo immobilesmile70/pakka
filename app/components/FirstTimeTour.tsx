@@ -2,16 +2,9 @@
 
 import { useCallback, useEffect, useId, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, Sparkles, X } from "lucide-react";
+import { X } from "lucide-react";
 
 type TourVariant = "home" | "example" | "in-person" | "online";
-
-const STORAGE_KEYS: Record<TourVariant, string> = {
-  home: "pakka:tour-seen:v1",
-  example: "pakka:tour-example-seen:v1",
-  "in-person": "pakka:tour-inperson-seen:v1",
-  online: "pakka:tour-online-seen:v1",
-};
 
 type TourStep = {
   selector: string;
@@ -46,12 +39,12 @@ const TOUR_STEPS: Record<TourVariant, TourStep[]> = {
     {
       selector: ".alternatives",
       title: "Two sides, one issue",
-      body: "You’re viewing this as Participant A. Tap either side to propose it, or suggest a compromise below.",
+      body: "Pick either version or suggest a compromise. In this example, you take both turns.",
     },
     {
       selector: ".guide .reply",
       title: "Speak or type",
-      body: "Use voice or text to propose wording. You’ll always confirm before it’s sent to Participant B.",
+      body: "Use voice or text to propose wording. Review the wording before each approval.",
     },
     {
       selector: ".guide-tools",
@@ -60,8 +53,8 @@ const TOUR_STEPS: Record<TourVariant, TourStep[]> = {
     },
     {
       selector: ".presence",
-      title: "Automated Participant B",
-      body: "Just like a real online room, Participant B responds automatically—either accepting or sending a counteroffer.",
+      title: "Two explicit approvals",
+      body: "Approve as A, then as B. Only online rooms send requests to another device.",
     },
   ],
   "in-person": [
@@ -112,49 +105,34 @@ const ease = [0.22, 1, 0.36, 1] as const;
 export function FirstTimeTour({
   active,
   variant = "home",
+  onFinish,
 }: {
   active: boolean;
   variant?: TourVariant;
+  onFinish: () => void;
 }) {
   const maskId = useId();
-  const [mode, setMode] = useState<"hidden" | "invite" | "tour">("hidden");
+  const [mode, setMode] = useState<"hidden" | "tour">("hidden");
   const [step, setStep] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
   const [vp, setVp] = useState({ w: 1280, h: 800 });
   const steps = TOUR_STEPS[variant];
-  const storageKey = STORAGE_KEYS[variant];
-
   useEffect(() => {
-    setMode("hidden");
     setStep(0);
+    setMode(active ? "tour" : "hidden");
     if (!active) return;
-    try {
-      if (!window.localStorage.getItem(storageKey)) {
-        const timer = window.setTimeout(() => setMode("invite"), 450);
-        return () => clearTimeout(timer);
-      }
-    } catch {
-      // localStorage unavailable
-    }
-  }, [active, storageKey]);
-
-  const markSeen = useCallback(() => {
-    try {
-      window.localStorage.setItem(storageKey, "1");
-    } catch {
-      // ignore
-    }
-  }, [storageKey]);
-
+    const shell = document.querySelector<HTMLElement>(".shell");
+    if (shell) shell.inert = true;
+    const timer = setTimeout(() => document.querySelector<HTMLElement>(".tour-overlay")?.focus(), 60);
+    return () => {
+      clearTimeout(timer);
+      if (shell) shell.inert = false;
+    };
+  }, [active, variant]);
   const dismiss = useCallback(() => {
-    markSeen();
     setMode("hidden");
-  }, [markSeen]);
-
-  const startTour = useCallback(() => {
-    setStep(0);
-    setMode("tour");
-  }, []);
+    onFinish();
+  }, [onFinish]);
 
   const next = useCallback(() => {
     if (step >= steps.length - 1) {
@@ -173,7 +151,7 @@ export function FirstTimeTour({
       setRect(null);
       return;
     }
-    el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    el.scrollIntoView({ behavior: "instant", block: "nearest" });
     const r = el.getBoundingClientRect();
     const pad = 8;
     setRect({
@@ -190,6 +168,8 @@ export function FirstTimeTour({
     const onResize = () => measure();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") dismiss();
+      else if (e.key === "Tab") { e.preventDefault(); document.querySelector<HTMLElement>(".tour-skip")?.focus(); }
+      else if ((e.target as HTMLElement)?.matches(".tour-skip") && e.key !== "ArrowRight") return;
       else if (e.key === "ArrowRight" || e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         next();
@@ -267,50 +247,15 @@ export function FirstTimeTour({
 
   return (
     <>
-      {/* Subtle first-time visitor invitation box */}
-      <AnimatePresence>
-        {mode === "invite" && active && (
-          <motion.aside
-            className="tour-invite no-print"
-            aria-label="Quick walkthrough invitation"
-            initial={{ opacity: 0, y: 14, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.98 }}
-            transition={{ duration: 0.28, ease }}
-          >
-            <div className="tour-invite-copy">
-              <Sparkles size={15} strokeWidth={2} />
-              <span>Want to see how this works?</span>
-            </div>
-            <div className="tour-invite-actions">
-              <button
-                type="button"
-                className="text-action text-action--subtle"
-                onClick={dismiss}
-              >
-                Skip
-              </button>
-              <button
-                type="button"
-                className="btn btn--primary btn--sm"
-                onClick={startTour}
-              >
-                Show me
-                <ArrowRight size={14} />
-              </button>
-            </div>
-          </motion.aside>
-        )}
-      </AnimatePresence>
-
       {/* Spotlight walkthrough with blur + tint mask, twirly arrow, Skip corner button, and tap anywhere to advance */}
       <AnimatePresence>
         {mode === "tour" && active && (
           <motion.div
             className="tour-overlay no-print"
             role="dialog"
+            tabIndex={-1}
             aria-modal="true"
-            aria-label={steps[step].title}
+            aria-label={steps[step]?.title}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}

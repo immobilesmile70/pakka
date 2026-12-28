@@ -2,38 +2,39 @@
 
 > **Two people leave a conversation confident they agreed. Weeks later, one thought ₹50,000 included GST, the other billed 18% extra, and nobody remembered promising editable source files.**
 
-**PAKKA?** catches *phantom agreements* before anyone says yes. Each party shares what they think the deal is — by voice, text, or quotation PDF, across **10 Indian languages plus English** — **blindly and separately**. In live rooms, the server withholds both accounts from the other person until both are locked. In person, participants take turns on a shared device. Only then does PAKKA? surface exact contradictions, missing clauses, ambiguous phrasing, grounded financial impact math, one-question-at-a-time clarification, and a bilingual versioned receipt.
+Each person describes the same deal in their own words. In a live room, neither sees the other's account until both lock. PAKKA? compares the original wording, shows where money or obligations differ and helps both people settle one question at a time. It supports **10 Indian languages plus English**, voice, text and printed quotations.
 
-[Open Live App (`pakka-psi.vercel.app`)](https://pakka-psi.vercel.app) · [Evaluation Report](docs/eval-report.md) · [Raw Eval JSON](docs/eval-results.json) · [Language Results](docs/language-results.json) · [Run Locally](#setup-and-local-development)
-
----
+[Public app](https://pakka-psi.vercel.app) · [Run locally](#setup-and-local-development) · [27–28 December local checks](docs/quality-sprint.md) · [Live evaluation sample](docs/sprint-live.md) · [Earlier language results](docs/language-results.json)
 
 ## Try It in 15 Seconds (Judges & Reviewers)
 
-No account, signup, or second device required:
+The 27 December changes are local. These steps describe this working tree. The public app may still show the earlier flow.
 
-1. Open **[pakka-psi.vercel.app](https://pakka-psi.vercel.app)** (or `http://localhost:3000` locally).
-2. Choose **Try an example**. The first disagreement comes from the labelled freelancer snapshot recorded on 26 December 2026.
-3. Say or type “We agreed on fifty thousand plus eighteen percent GST.” Review the proposed wording and ₹59,000 total. Take turns approving as A and B. A proposal never counts as consent.
-4. **Edit** opens the proposed wording, both source excerpts, alternatives, math, Dictate and the clarity check. **All terms** opens the full comparison, evidence, change history and live rerun. **More examples** opens the editable freelancer, contractor and rental scenarios.
-5. Resolve the remaining differences, review any independent audit notes, then approve the final version separately and print or save the receipt.
+1. Choose **Try an example**. The freelancer example opens a stored comparison. You're playing both parts on one device.
+2. Choose **₹50,000 + 18% GST**. The other person expected ₹50,000 all-in. The mediator shows the ₹9,000 difference and the proposed ₹59,000 total. Open **Details** for both original quotes, the calculation and an optional clarity check.
+3. Approve the proposed wording first as A, then as B. Choose a version for each remaining question, or type or speak a correction. Review the audit notes, then confirm the final wording separately as each participant. Printing and saving a PDF unlock after both confirmations. Select **Include original excerpts in PDF** to add up to 600 characters per account. Expand a completed receipt translation to print it.
+4. To try a real comparison, choose **In person** and take turns on one device. **More examples** opens editable scenarios. Selecting existing options in the stored English example works without a model call. Free-text interpretation, live comparisons, audio and other AI actions use Sarvam.
 
 ### Two-Device Blind Room Walkthrough
 
-1. Choose **Online room** and create a room. The optional title is public to anyone with the invite code. Send the invitation privately.
-   - **Live synced mode** (when Redis/KV or local server storage is active): generates a room code + shareable link + inline SVG QR code with real-time polling and role-scoped bearer tokens.
-   - **Encrypted sealed link mode** (automatic on stateless serverless deployments without a database): encrypts Participant A's locked submission with **AES-256-GCM** inside the shareable `#seal=...` URL/QR so zero plaintext is readable until Participant B submits and locks theirs.
-2. Open the invite link, scan its QR code, or enter the code in **Join with code** on a second device. Each participant reviews an interpretation of only their own input and explicitly locks their original words. The first person who claims the second seat gets it. There is no identity verification.
-3. After both locks, the server compares both accounts. For live rooms each device approves only its own side. A new proposal replaces earlier approvals and clears final confirmations. The second approval applies the term. Conflicting writes return HTTP 409 and the client polls for the latest state.
-4. Approve the final version from both devices. Reload in the original tab to reconnect with a session token. A sealed link has no shared state, so participants finish review and approval together on the recipient’s device.
+1. Choose **Online room** and create a room. Anyone with the code can see the optional title. Share the link, QR or code privately. The first person to claim B gets the seat. There is no identity verification.
+2. Open the invite on a second device, or choose **Join with code**. Enter accounts independently so one person's wording doesn't shape the other's. Check the interpretation, edit if needed and lock the original words. If the preview fails, review the original directly.
+3. Both locks trigger comparison. Choose a version or propose wording. Review your private draft, then tap **Send to Participant B**. The other device can accept, decline in **Details**, or suggest a change. Sending a counteroffer reverses the roles. The sender can withdraw a pending proposal.
+4. Confirm the same final version on both devices. A wording change clears approvals. Save the receipt. Reload the original tab to reconnect with its seat token. A fresh browser with just the invite cannot recover a claimed seat.
+
+Live rooms use scoped bearer tokens, polling and versioned server writes. A stale mutation returns HTTP 409. The client refreshes the room before the next decision. On a stateless Vercel instance without Redis, a sealed link carries A's encrypted account to B. B locks before revealing it and both finish together on one device. This fallback has no live synchronization.
 
 ### How guidance works
 
-The guide uses the existing Sarvam 105B structured-output pipeline to route speech and text into a small set of actions. The model can propose wording or request navigation. Locking, approving, dismissing and confirming require explicit user actions. The deterministic controller in `lib/resolution.ts` validates changes and recalculates dependent financial previews. The optional live Voice Agent still receives only unresolved terms. Its **Apply** button puts a verbatim spoken draft up for approval.
+105B interprets the active issue. The server validates the draft, term, participant and version. The UI shows wording before sending and waits for the server before announcing delivery. Sending supports the explicit English reply “Yes, send it” when an online draft is already visible. Acceptance always uses a participant control. The optional Voice Agent receives unresolved terms. Only a participant's transcript can produce a verbatim draft, which requires a tap. A call cannot approve terms. The app stops the session at a handoff.
 
----
+### Local verification on 27–28 December 2026
 
-### Production & local verification on 26 December 2026
+See the [test record, limitations and reproduction steps](docs/quality-sprint.md). The local build exercised all eleven integrations with synthetic material. The [six fresh live comparisons](docs/sprint-live.md) and [offline runs](docs/sprint-offline.json) measure different things. This sprint did not retest the deployed app.
+
+<details>
+<summary>Historical production and local verification on 26 December 2026</summary>
+
 
 - **Offline checks:** `npm run check`, `npm run lint`, `npm test` (**25/25 passing**, including dependent financial recalculation, room CAS concurrency, and 11-language dictionary completeness), `npm run eval:offline`, and `npm run build` passed.
 - **Production Redis live sync (`pakka-psi.vercel.app`):** Verified `{"storage":"redis","supportsLiveSync":true}` and passed 10/10 compare-and-set, blind-isolation (both lock orders + simultaneous submit retry), simultaneous `compare`, conflicting edits (`[200, 409]`), concurrent mutual approvals, confirmation reset, stale `409`, reload recovery, matching receipt ID (`PAKKA-3CB4EFD6E9`), and delete→`404` checks (`scripts/verify-prod-redis.ts`).
@@ -42,7 +43,11 @@ The guide uses the existing Sarvam 105B structured-output pipeline to route spee
 - **Real bugs caught & fixed during verification:** raised `GET /api/rooms/[id]` polling rate limit (`60 → 120/min`) for shared NATs; added a single retry and `.slice(0, 6)` cap for `account` interpretation (`POST /api/mediation/guide`); fixed `syncFromLiveRoom` so acknowledging independent review notes transitions the remote participant to final confirmation immediately (`last.reviewed !== r.reviewed`); fixed `compare` concurrent `RoomChanged` recovery, `MediatorPanel` scroll selector (`.closest("dialog")`), and `Guide` `send()`/`listen()` abort guard.
 - **Pending / operational notes:** `PAKKA_ROOM_SECRET` is not set as a separate Vercel env var — sealed envelopes derive their AES-256-GCM key via HMAC-SHA256 from `SARVAM_API_KEY`. Running `verify-prod-redis.ts` and `verify-v2.ts` back-to-back within the same minute from one IP can trigger a transient `429` on room mutation rate limiting (`40/min`).
 
+</details>
+
 ## Application Screenshots
+
+Captured locally on 27 December, using the stored freelancer comparison.
 
 | Home (Desktop) | Home (Mobile 390×844) |
 | --- | --- |
@@ -52,35 +57,11 @@ The guide uses the existing Sarvam 105B structured-output pipeline to route spee
 | --- | --- |
 | ![Guided mediator question for GST disagreement](docs/screenshots/mediator-question.png) | ![GST ₹59,000 calculation and proposed wording](docs/screenshots/gst-proposal.png) |
 
-| Mutual Approval (Waiting on B) | Two-Device Sync (Participant B) |
-| --- | --- |
-| ![Mutual approval waiting for Participant B](docs/screenshots/mutual-approval.png) | ![Participant B seeing synced ₹59,000 proposal](docs/screenshots/two-device-sync.png) |
-
-| Online Room Invitation & QR Code | Private Account Review |
-| --- | --- |
-| ![Online room share screen with offline SVG QR code](docs/screenshots/blind-room-qr.png) | ![Private account interpretation before locking](docs/screenshots/private-account.png) |
-
-| Participant B Blind Entry | Multilingual Mediation (Tamil) |
-| --- | --- |
-| ![Participant B blind join screen with Participant A hidden](docs/screenshots/blind-room-join-b.png) | ![Tamil guided mediation screen with GST notation preserved](docs/screenshots/multilingual-mediation.png) |
-
-| Interactive Judge Demo (3 Editable Scenarios) | Comparison with Excerpts & Grounded GST Math |
-| --- | --- |
-| ![Interactive demo picker with 3 editable scenarios](docs/screenshots/demo-picker.png) | ![Freelancer GST conflict comparison with expanded math and excerpts](docs/screenshots/comparison-freelancer.png) |
-
-| Detailed Term Editor | Mobile Mediator (390×844) |
-| --- | --- |
-| ![One-at-a-time clarification screen with GST financial impact](docs/screenshots/clarify-gst.png) | ![Mobile comparison view at 390px width](docs/screenshots/comparison-mobile.png) |
-
-| Bilingual Confirmed Agreement Receipt (Version, ID, Timestamp & Disclaimer) |
-| --- |
-| ![Confirmed bilingual Hindi and English agreement receipt](docs/screenshots/receipt-bilingual.png) |
-
 ---
 
 ## Why PAKKA? Is More Than a General-Purpose Chatbot
 
-A general-purpose LLM chat lets one person summarize what *they* think happened and cheerfully replies *"Great, you're aligned!"* — missing silent omissions, anchoring Participant B on Participant A's wording, guessing ambiguous tax math, and producing unversioned prose nobody actually signed off on.
+PAKKA? keeps independent accounts, source excerpts and the current proposal together. A suggested term becomes part of the shared record only after both people approve the same wording. The server controls which participant can act and which version they see.
 
 | Problem in Chatbots | How PAKKA? Solves It |
 | --- | --- |
@@ -90,7 +71,7 @@ A general-purpose LLM chat lets one person summarize what *they* think happened 
 | **Single-model blind spots** | **3-model cross-check**: Sarvam 105B extracts canonical facts + verbatim verified excerpts, **Sarvam Prism** judges semantic equivalence & ambiguity, and **Token Factory (GLM 5.3 Flash)** independently audits omissions and errors in parallel. |
 | **Unverified quotes** | `verifyExcerpt()` drops any model quote not found verbatim in the participant's original text. |
 | **Silent post-approval drift** | **Versioned confirmation state machine**: every edit increments `v1 → v2`, records change history, and immediately clears both confirmations (`409` on stale-version confirmation). |
-| **No real proof vs chatbot prose** | **Reproducible 60-case evaluation suite** ([`eval/cases.json`](eval/cases.json)) with held-out split and live ablation against Sarvam 105B alone. |
+| **No real proof vs chatbot prose** | **Reproducible 92-case evaluation suite** ([`eval/cases.json`](eval/cases.json)) with a held-out split and a historical 60-case live ablation against Sarvam 105B alone. |
 
 ---
 
@@ -155,16 +136,16 @@ stateDiagram-v2
 
 ## All 11 Sarvam Products & Meaningful Roles
 
-Every integration is user-triggered, server-authenticated, and serves a concrete role in the agreement lifecycle (zero decorative API calls).
+Service keys stay on the server. The final lock starts comparison. Audio, OCR, translation on the receipt, dubbing, calls and checklists have separate controls. The last column records earlier verification. See [the local run](docs/quality-sprint.md) for this revision.
 
 | # | Product | Where Used | Endpoint / SDK | Observed Verification |
 | --- | --- | --- | --- | --- |
 | 1 | **[Sarvam 105B](https://docs.sarvam.ai/api-reference/chat/chat-completions-v2)** | Canonical extraction, private account previews, mediated corrections, verbatim call drafts | `POST /v2/chat/completions` (`sarvam-105b`, strict JSON Schema) | Extracted multi-clause freelancer, contractor, and rental deals in 2.3–3.0s; also powers verbatim-only mediator draft extraction. |
-| 2 | **[Token Factory](https://docs.sarvam.ai/api/token-factory/chat-completions)** | Independent two-pass omission & extraction-error reviewer | `POST /v2/chat/completions` (`glm5.3-flash`) | Flagged omitted clauses (e.g., rent-hike cap, refundability qualifier) and wrong figures; high-severity flags automatically downgrade `aligned` rows to `needs_confirmation`. |
-| 3 | **[Sarvam Prism](https://docs.sarvam.ai/api-reference/decisions/systemone)** | Semantic equivalence, conflict & ambiguity classifier + draft clarity re-check | `POST /v2/systemone` (`sarvam-prism`) | Paired with deterministic rules across 60 eval cases (97.7% precision, 100% on ambiguous & semantic conflicts) and re-checks edited wording. |
+| 2 | **[Token Factory](https://docs.sarvam.ai/api/token-factory/chat-completions)** | Independent omission and extraction-error reviewer | `POST /v2/chat/completions` (`glm5.3-flash`) | Flagged omitted clauses (e.g., rent-hike cap, refundability qualifier) and wrong figures; high-severity flags automatically downgrade `aligned` rows to `needs_confirmation`. |
+| 3 | **[Sarvam Prism](https://docs.sarvam.ai/api-reference/decisions/systemone)** | Semantic equivalence, conflict & ambiguity classifier + draft clarity re-check | `POST /v2/systemone` (`sarvam-prism`) | Classified extracted terms during the earlier 60-case evaluation. Can also check a draft on request. |
 | 4 | **[Saaras v4](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe)** | Voice capture & uploaded audio transcription | `POST /speech-to-text` (`saaras:v4`) | Verified live across all 10 Indian languages + English and via Chromium fake-mic capture. |
 | 5 | **[Dictate](https://docs.sarvam.ai/api-reference/dictate/clip)** | Spoken replacements during one-at-a-time clarification (human-reviewed preview) | `POST /v2/dictate` (`dictate-v1-2026-11-05`) | Verified live across all 11 languages; preview stays editable before **Apply**. |
-| 6 | **[Mayura v1](https://docs.sarvam.ai/api-reference/text/translate-text)** | Translates clarification questions, conflict summaries & bilingual receipts | `POST /translate` (`mayura:v1`) | Verified live for all 10 Indic target languages (chunked safely under 1,000 chars). |
+| 6 | **[Mayura v1](https://docs.sarvam.ai/api-reference/text/translate-text)** | Translates clarification questions, conflict summaries & bilingual receipts | `POST /translate` (`mayura:v1`, one retry for transient 5xx responses using `sarvam-translate:v1` for known source languages) | Verified live for all 10 Indic target languages (chunked safely under 1,000 chars). |
 | 7 | **[Bulbul v4 Flash](https://docs.sarvam.ai/api-reference/text-to-speech/convert)** | Spoken playback on **Listen** for differences & confirmed receipts | `POST /text-to-speech` (`bulbul:v4-flash`) | Generated playable WAVs (all 11 languages) and MP3 audio inside the web UI. |
 | 8 | **[Document AI](https://docs.sarvam.ai/doc-ai/getting-started/quickstart-api)** | Quotation PDF / JPG / PNG parsing as preserved editable evidence | `POST /doc-ai/v1/job/parse` (`sarvam-vision-v1`) + polling | Verified PDF and JPEG parsing jobs through completion with human review before adding. |
 | 9 | **[Voice Agents](https://docs.sarvam.ai/voice-agents/deploy/sdks/web)** | Optional live neutral mediator seeded with unresolved terms | `@sarvam/voice-agents-sdk/browser` + signing proxy | **Verified live on production (26 Dec 2026):** identified ₹5,000 and ₹6,000 from `unresolved_issues` and drafted a spoken ₹5,500 compromise awaiting manual **Apply**. |
@@ -175,17 +156,29 @@ Every integration is user-triggered, server-authenticated, and serves a concrete
 
 ## Evaluation Methodology & Genuine Results
 
-We created an independently labelled **60-case evaluation suite** ([`eval/cases.json`](eval/cases.json)) split strictly into **40 dev cases** and **20 held-out cases**, spanning monetary contradictions, Indian numbering (`₹1,20,000` vs `₹1.5 lakh`), GST traps, deadline/calendar variance (`1 month` vs `30 days`), missing clauses, ambiguous wording, semantic equivalence, **all 10 Indian languages**, and **code-mixed speech** (Hinglish, Tanglish, Benglish).
+The [92 synthetic pairs](eval/cases.json) include 56 development and 36 held-out cases. Labels cover direct contradictions, financial terms, missing information, ambiguous conditions, aligned paraphrases, Indian languages and code mixing. The risk metric treats any status other than aligned as needing review. Exact status also distinguishes conflicts, omissions, ambiguity and uncertain cases.
 
-Reproduce anytime with:
+| 27 December local run | Cases | TP / TN | FP / FN | Precision | Recall | Exact | Mean / p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Offline before](docs/sprint-before.json) | 84 | 47 / 15 | 3 / 19 | 94.0% | 71.2% | 59/84 | 0.87 / 2.07 |
+| [Offline after](docs/sprint-offline.json) | 84 | 66 / 15 | 3 / 0 | 95.7% | 100% | 80/84 | 1.28 / 1.90 |
+| [Additional frozen holdout, offline](docs/sprint-holdout.json) | 8 | 6 / 1 | 1 / 0 | 85.7% | 100% | 6/8 | 7.28 / 37.67 |
+| [Live pipeline sample](docs/sprint-live.json) | 6 | 5 / 0 | 1 / 0 | 83.3% | 100% | 5/6 | 946.5 / 1,194 |
+
+The 84-case set includes previously inspected holdouts. Eight new cases were run separately after the rules were fixed. Offline runs compare complete labelled pairs without extraction or cloud models. The live sample used five English cases and one Bengali case, all from development. Both earlier delivery omissions were caught. The single aligned pickup paraphrase was over-flagged. Six cases cannot establish a general accuracy rate.
 
 ```sh
-npm run eval:offline                                    # Fast deterministic-only baseline (0 credits)
-npm run eval -- --split all --concurrency 2             # Full live PAKKA? v2 + 105B ablation
-npm run eval -- --split all --baseline-only --concurrency 1  # Fair rate-limit-free baseline run
+npm run eval:offline                                   # All 92 pairs, no credits
+npm run eval:offline -- --limit 84                     # Matched comparison set
+npm run eval:offline -- --ids F01,F02,F03,F04,F05,F06,F07,F08
+npm run eval -- --ids T01,MS01,ML05,S07,A03,SE01 --no-baseline --concurrency 1
 ```
 
-All figures below come verbatim from **[`docs/eval-report.md`](docs/eval-report.md)** and **[`docs/eval-results.json`](docs/eval-results.json)** (captured **2026-12-26** — **zero fabricated metrics**):
+Reports default to ignored `.local/` paths. Pass `--output docs/name` to save a named run. Only the last command above uses credits.
+
+### Historical full evaluation on 26 December 2026
+
+The following ablation and breakdown cover the original 60 cases only. See the [captured report](docs/eval-report.md) and [raw results](docs/eval-results.json).
 
 ### Overall Ablation: PAKKA? v2 vs Sarvam 105B Alone
 
@@ -223,13 +216,13 @@ Live end-to-end language verification (extraction, Mayura translation, Bulbul TT
 
 ## Setup and Local Development
 
-Requires **Node.js 24** and `npm`. Copy `.env.example` to `.env.local` and configure:
+Use **Node.js 24** and npm. Copy `.env.example` to an ignored `.env.local` for live services. Leave optional credentials unset when testing the local example.
 
 | Variable | Required? | Purpose |
 | --- | --- | --- |
 | `SARVAM_API_KEY` | Yes | Core Sarvam API access (105B, Token Factory, Prism, Saaras, Dictate, Mayura, Bulbul, Doc AI, Dubbing, Cowork). |
 | `PAKKA_ROOM_SECRET` | Optional | Dedicated secret for AES-256-GCM sealed room envelopes (falls back to a key derived from `SARVAM_API_KEY`). |
-| `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_*`) | Optional | Enables **live synced cross-device rooms** on Vercel serverless via Upstash Redis (24h TTL). Without them, local dev uses `.local/rooms.json` and Vercel uses stateless encrypted `#seal=` links. |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_*`) | Optional | Enables **live synced cross-device rooms** on Vercel serverless via Upstash Redis. Without them, local dev uses `.local/rooms.json` and Vercel uses stateless encrypted `#seal=` links. |
 | `SARVAM_COWORK_AGENT_ID` | Optional | Created via `npm run cowork:setup` for post-confirmation checklists. |
 | `SARVAM_ORG_ID`, `SARVAM_WORKSPACE_ID`, `SARVAM_APP_ID`, `SARVAM_VOICE_API_KEY` | Optional | Enables live **Talk to Mediator** voice calls. |
 
@@ -243,24 +236,26 @@ npm run dev          # http://localhost:3000 (microphone needs localhost or HTTP
 ```sh
 npm run check        # TypeScript strict typecheck (tsc --noEmit)
 npm run lint         # ESLint across app/, lib/, scripts/, test/
-npm test             # 25 offline tests including room isolation, concurrent approvals, and 11-language completeness
+npm test             # Offline tests including room isolation, concurrent approvals, and 11-language completeness
 npm run build        # Voice bundle + Next.js 16 production build
-npm run eval:offline # Offline deterministic evaluation on 60 cases
+npm run eval:offline # Offline deterministic evaluation on 92 cases
+npx tsx scripts/sprint.ts http://localhost:3000  # Local Chromium with simulated failures
 ```
 
 Live end-to-end checks (consume Sarvam credits, Chromium via `npx playwright install chromium --only-shell`):
-- `npm run eval -- --split all --concurrency 2` — Full 60-case live eval & 105B ablation
+- `npx tsx scripts/sprint.ts http://localhost:3000 --live` runs two isolated browsers through real previews, comparison, a typed proposal, confirmations and PDF export. Use a private local room store as described in the [test record](docs/quality-sprint.md).
 - `npm run browser -- http://localhost:3000` — Classic desktop/mobile flow, Hindi, Bulbul audio, confirm & edit-reset
 - `npx tsx --env-file-if-exists=.env.local scripts/guide-voice.ts http://localhost:3000` checks the synthetic microphone, GST calculation, populated editor and two approvals.
 - `npx tsx scripts/verify-prod-redis.ts https://pakka-psi.vercel.app` — 10-check live Redis CAS, lock order, concurrency, stale `409`, and matching receipt ID verification
 - `npx tsx scripts/verify-prod-i18n.ts https://pakka-psi.vercel.app` — 11-language API suite, 11×5 viewport overflow & resilience matrix, and 6 mixed-language Redis rooms
-- `npx tsx scripts/verify-v2.ts http://localhost:3000` — Demo picker, GST math, clarity check, two-context blind room isolation, 401 gate, SVG QR, WebGL fallback, reduced motion, bilingual receipt
+- `npx tsx scripts/verify-v2.ts http://localhost:3000` — Demo picker, GST math, two-context blind room isolation, 401 gate, SVG QR, WebGL fallback, reduced motion, bilingual receipt
 - `npm run media -- http://localhost:3000` / `npm run voice -- http://localhost:3000` — Mic, PDF OCR, Dictate, Voice Agents
 
 ---
 
 ## Privacy & Security Model
 
+- **Room storage.** In-person drafts live in the tab and clear on reload. Server-backed rooms store the submitted words and review state. Unjoined or confirmed rooms expire after six hours, other active rooms after 24 hours without a change, with a 72-hour lifetime cap. Browser tokens live in session storage. Keep invites, tokens, exports and sealed links private. Service-side retention is separate.
 - **Server-only credentials:** No `NEXT_PUBLIC_` secrets. Browser voice mediation proxies signed session URLs through `/api/voice/...` with a fixed route allowlist and strips console logs during bundling.
 - **Blind room isolation:** Seat tokens are random 24-byte CSPRNG strings stored only as SHA-256 hashes and verified via `timingSafeEqual`. Unauthorized requests return `401`/`403`. Before both parties lock, the opponent's text is omitted from **all** API responses. In sealed-link mode, Participant A's text is compressed and encrypted with **AES-256-GCM** using room/purpose-bound AAD.
 - **Explicit media consent:** Audio recording and file uploads display an inline processing disclosure and require explicit action (plus permission attestation for uploaded clips and dubbing). Dubbing enforces `voice_cloning=false`, `num_speakers=1`, preset voice `ishita`, and magic-byte verification (4 MB cap).
@@ -273,9 +268,9 @@ Live end-to-end checks (consume Sarvam credits, Chromium via `npx playwright ins
 ## Known Limitations
 
 - **Not legal advice or a binding contract:** PAKKA? produces an informal shared agreement record with version, timestamp, and SHA-256 receipt fingerprint (`PAKKA-XXXXXXXXXX`). It is **not** a legally certified contract, notarized deed, stamp-duty instrument, or verified e-signature.
-- **LLM extraction variance:** In our 60-case evaluation, 2 single-sentence missing-clause cases (`MS01`, `ML05`) were occasionally omitted during extraction. Always review the original accounts and audit notes before confirming.
-- **100% UI localization across 11 languages:** All interface strings live in strongly typed dictionaries (`lib/ui.ts`, `lib/ui-extra.ts`, `lib/guide-ui.ts`, `lib/dialog-ui.ts`, `lib/dialog-ui-north.ts`, `lib/dialog-ui-south.ts`), with live dynamic mediator questions translated via Mayura while canonical terms, numbers, `%`, dates, and GST notation remain intact.
-- **Small per-language Indic evaluation slices:** The 60-case eval covers all 10 Indian languages plus code-mixed speech, but several languages have only 1–2 test cases each; native-speaker audits and larger noisy real-world audio benchmarks are future work.
+- **Model variance.** Review the original accounts. The earlier live evaluation missed two one-sided delivery clauses. The new sample recovered both and over-flagged a pickup paraphrase. The deterministic rules can still confuse missing information with ambiguity.
+- **Language coverage.** All eleven UI languages are available. Some extracted, audit or error text may appear in English. Translation can fail and per-language samples are small. These checks cannot establish native-speaker quality.
+- **Scope.** The prototype handles short accounts and reviewed extracts from files up to 4 MB. Reconciling long meetings, complex document bundles and multiple speakers across languages is future work.
 - **Stateless serverless room mode:** When neither `KV_REST_API_URL` nor `UPSTASH_REDIS_REST_URL` is configured in Vercel, two-device blind rooms fall back to encrypted `#seal=` handoff links rather than background polling. Very long sealed documents (>2.6 KB compressed) disable QR rendering and instruct users to use **Copy link**.
 - **Per-instance throttling:** In-memory rate limits slow casual abuse but do not enforce a global spending cap across serverless instances.
 - **Optional handwriting OCR:** Document AI was tested on synthetic printed PDFs and JPEGs; messy handwriting accuracy has not been benchmarked.

@@ -41,11 +41,7 @@ async function main() {
     await expect(page.locator(".proposal")).toContainText("₹59,000", {
       timeout: 70000,
     });
-    await button("Edit").click();
-    await expect(page.getByRole("textbox", { name: /Agreed/ })).toHaveValue(
-      /18/,
-    );
-    await button("Close").click();
+    await expect(page.locator(".proposal strong")).toContainText(/18/);
     await page.locator(".proposal .btn").click();
     await expect(page.locator(".proposal .btn")).toContainText("Participant B");
     await page.locator(".proposal .btn").click();
@@ -53,7 +49,7 @@ async function main() {
       "Revisions",
     );
     console.log(
-      "Spoken GST correction, calculated preview, editor and turn-taking passed.",
+      "Spoken GST correction, calculated preview, wording and turn-taking passed.",
     );
   } finally {
     await browser.close();

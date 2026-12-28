@@ -77,10 +77,6 @@ const addTermSchema = z.object({
   expectedVersion: z.number().int().min(1),
 });
 
-function normWording(s: string): string {
-  return s.trim().replace(/\s+/g, " ").toLowerCase();
-}
-
 function conflictResponse(
   error: string,
   code: string,
@@ -169,6 +165,10 @@ export async function POST(req: Request, ctx: Ctx) {
         }
 
         try {
+          // The previous lock holder may have finished between our read and acquisition.
+          const current = await loadRoom(roomId);
+          requireAuthRole(current, token);
+          if (current.comparison) return serializeRoomForRole(current, role);
           const comparison = await compare({
             a: {
               text: pre.submissionA.text,
@@ -275,75 +275,7 @@ export async function POST(req: Request, ctx: Ctx) {
               parsedWriteBody.expectedProposalId === undefined ||
               parsedWriteBody.expectedVersion !== room.version)
           ) {
-            const sameIssue = parsedWriteBody.index === normalizedProposal.index;
-            const exactConverge =
-              sameIssue &&
-              normWording(parsedWriteBody.value) ===
-                normWording(normalizedProposal.value);
-
-            if (exactConverge) {
-              // Both participants independently sent the exact same wording —
-              // safely resolve into mutual agreement!
-              const merged = decide(room.rows, normalizedProposal, role, {
-                action: "approve",
-                proposalId: normalizedProposal.id,
-                idempotencyKey: parsedWriteBody.idempotencyKey,
-              });
-              if (merged.ok && merged.action === "apply") {
-                const now = new Date().toISOString();
-                room.version += 1;
-                room.phase = "reviewing";
-                room.proposal = null;
-                room.confirmations = { a: null, b: null };
-                room.rows = merged.rows;
-                const { id: proposalId, by, index, value } = merged.applied;
-                room.history = [
-                  ...room.history.slice(-49),
-                  {
-                    version: room.version,
-                    by,
-                    topic: room.rows[index].topic,
-                    value,
-                    at: now,
-                  },
-                ];
-                room.lastEvent = {
-                  type: "proposal_accepted",
-                  by: role,
-                  proposalId,
-                  index,
-                  topic: room.rows[index].topic,
-                  value,
-                  version: room.version,
-                  at: now,
-                  idempotencyKey: parsedWriteBody.idempotencyKey,
-                };
-                room.recentConflict = {
-                  at: now,
-                  competingBy: role,
-                  competingValue: parsedWriteBody.value,
-                  winnerBy: normalizedProposal.by,
-                  winnerValue: normalizedProposal.value,
-                  index,
-                  topic: room.rows[index].topic,
-                  resolved: "converged",
-                };
-                recordMutation(
-                  room,
-                  parsedWriteBody.idempotencyKey,
-                  action,
-                  "apply",
-                );
-                await saveRoom(room);
-                return {
-                  ...serializeRoomForRole(room, role),
-                  outcome: "apply",
-                  converged: true,
-                };
-              }
-            }
-
-            // Conflicting simultaneous proposals: first-locked wins deterministically.
+            // Matching words on a stale version do not approve a specific proposal.
             return conflictResponse(
               `${otherLabel} proposed "${normalizedProposal.value}" just before your "${parsedWriteBody.value}". Review their wording or suggest a change.`,
               "concurrent_proposal",

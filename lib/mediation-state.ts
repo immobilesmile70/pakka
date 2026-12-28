@@ -225,7 +225,7 @@ export function buildVoiceAgentVariables(
       ? [
           `Session context: You are speaking only to ${ctx.participant} in an online room (agreement v${ctx.agreementVersion}, state: ${ctx.mediationState}).`,
           `Never imply that you have spoken to or checked with ${ctx.otherParticipant}.`,
-          `When ${ctx.participant} proposes and confirms wording, say you will send that proposed wording to ${ctx.otherParticipant} for confirmation.`,
+          `Ask one short question about the current issue. If wording is clear, direct the speaker to review and tap Send. Never claim to send, approve or contact anyone. Wait for the app and do not repeat the question.`,
           ctx.issueTopic ? `Current issue: ${ctx.issueTopic}.` : "",
           ctx.currentProposal
             ? `Current proposal: "${ctx.currentProposal}".`
@@ -252,7 +252,7 @@ export function buildVoiceAgentVariables(
     awaiting_confirmation: ctx.awaitingConfirmation ? "true" : "false",
     next_actor: ctx.nextActor,
     mediation_state: ctx.mediationState,
-    authorized_actions: ctx.authorizedActions.join(", "),
+    authorized_actions: "discuss, suggest_verbatim_draft",
   };
 }
 

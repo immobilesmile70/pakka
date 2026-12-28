@@ -695,7 +695,9 @@ export function LivingField({
 
     function resize() {
       if (!canvas || !gl) return;
-      pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+      // Keep the ambient field below two megapixels on large, high-DPI displays.
+      const budget = Math.sqrt(2_000_000 / Math.max(1, innerWidth * innerHeight));
+      pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5, budget);
       const w = Math.max(1, Math.floor(window.innerWidth * pixelRatio));
       const h = Math.max(1, Math.floor(window.innerHeight * pixelRatio));
       if (canvas.width !== w || canvas.height !== h) {
@@ -766,6 +768,11 @@ export function LivingField({
         raf = 0;
         return;
       }
+      // No need to shade static paper at the full refresh rate of a 120Hz panel.
+      if (lastTs && ts - lastTs < 30 && !amplitudeRef?.current) {
+        raf = requestAnimationFrame(tick);
+        return;
+      }
       const dt = lastTs ? Math.min((ts - lastTs) / 1000, 0.05) : 0.016;
       lastTs = ts;
 
@@ -821,6 +828,8 @@ export function LivingField({
     };
     const onLost = (e: Event) => {
       e.preventDefault();
+      disposed = true;
+      drawStaticRef.current = null;
       if (raf) {
         cancelAnimationFrame(raf);
         raf = 0;

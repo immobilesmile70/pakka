@@ -14,7 +14,7 @@ import {
 import { message, post } from "../controls";
 import { Sheet } from "./Sheet";
 import type { Language } from "../../lib/languages";
-import type { UIStrings } from "../../lib/ui";
+import { UI, type UIStrings } from "../../lib/ui";
 import { dialogUI } from "../../lib/dialog-ui";
 import { guideUI } from "../../lib/guide-ui";
 
@@ -55,6 +55,8 @@ export function useRecorderCore({
   const timerRef = useRef<number | undefined>(undefined);
   const tickRef = useRef<number | undefined>(undefined);
   const liveRef = useRef(true);
+  const captureId = useRef(0);
+  const transcription = useRef<AbortController | null>(null);
   const maxSeconds = dictate ? 28 : 29;
 
   function stopMeter() {
@@ -125,6 +127,8 @@ export function useRecorderCore({
     liveRef.current = true;
     return () => {
       liveRef.current = false;
+      captureId.current++;
+      transcription.current?.abort();
       clearTimeout(timerRef.current);
       clearInterval(tickRef.current);
       stopMeter();
@@ -133,6 +137,7 @@ export function useRecorderCore({
   }, []);
 
   async function send(file: File) {
+    const ctrl = (transcription.current = new AbortController());
     setState("loading");
     setError("");
     onRecordingChange?.(false);
@@ -142,8 +147,8 @@ export function useRecorderCore({
       body.set("file", file);
       body.set("permission", "yes");
       body.set("mode", dictate ? "dictate" : "speech");
-      const result = await (await post("recording", body)).json();
-      if (!liveRef.current) return;
+      const result = await (await post("recording", body, ctrl.signal)).json();
+      if (!liveRef.current || ctrl.signal.aborted) return;
       if (dictate && onPreview) {
         onPreview(result.text);
         if (result.degraded) setError(d.dictateRawWarning);
@@ -151,9 +156,9 @@ export function useRecorderCore({
         onText(result.text);
       }
     } catch (e) {
-      if (liveRef.current) setError(message(e));
+      if (liveRef.current && !ctrl.signal.aborted) setError(message(e));
     } finally {
-      if (liveRef.current) setState("ready");
+      if (liveRef.current && !ctrl.signal.aborted) setState("ready");
     }
   }
 
@@ -177,6 +182,14 @@ export function useRecorderCore({
     }
   }
 
+  function discard() {
+    captureId.current++;
+    transcription.current?.abort();
+    stop();
+    setState("ready");
+    setError("");
+  }
+
   async function toggle() {
     if (state === "recording") {
       stop();
@@ -184,10 +197,11 @@ export function useRecorderCore({
     }
     setError("");
     setElapsed(0);
+    const id = ++captureId.current;
     setState("starting");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!liveRef.current) {
+      if (!liveRef.current || id !== captureId.current) {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
@@ -205,6 +219,7 @@ export function useRecorderCore({
         if (e.data.size) audio.push(e.data);
       };
       rec.onstop = () => {
+        if (!liveRef.current || id !== captureId.current) return;
         stopMeter();
         releaseStream();
         recorderRef.current = null;
@@ -234,13 +249,14 @@ export function useRecorderCore({
       }, 200);
       timerRef.current = window.setTimeout(stop, maxSeconds * 1000);
     } catch {
+      if (!liveRef.current || id !== captureId.current) return;
       stop();
-      setError("Microphone access was blocked or unavailable. Allow it or type below.");
+      setError(UI[siteLanguage ?? language].micDenied);
       setState("ready");
     }
   }
 
-  return { state, error, setError, elapsed, maxSeconds, toggle, send };
+  return { state, error, setError, elapsed, maxSeconds, toggle, send, discard };
 }
 
 export function VoiceCapture({

@@ -6,15 +6,16 @@ import {
   saveRoom,
 } from "../lib/rooms";
 import { DEMO_SCENARIOS } from "../lib/demo-scenarios";
-import { classicExample, resolveTogether } from "./guided-flow";
+import { resolveTogether } from "./guided-flow";
 
 const BASE = process.argv[2] || "http://localhost:3000";
 
 async function main() {
+  if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(BASE) || !process.env.PAKKA_ROOM_STORE_PATH) throw new Error("Use an isolated local room store on both server and test.");
   const outDir = ".local/mediation-acceptance";
   mkdirSync(outDir, { recursive: true });
   const browser = await chromium.launch({
-    args: ["--disable-background-timer-throttling"],
+    args: ["--disable-background-timer-throttling", "--disable-webgl"],
   });
 
   const errors: string[] = [];
@@ -106,22 +107,6 @@ async function main() {
     // proposals, waiting/incoming screens and state transitions run against the real server.
     await pageA.route("**/api/mediation/guide", async (route) => {
       const body = route.request().postDataJSON();
-      const text: string = body.text || "";
-      if (/yes|send it/i.test(text) && body.localDraft) {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            ok: true,
-            version: body.version,
-            action: "confirm_send",
-            index: body.index,
-            value: "",
-            reply: "Your proposal has been sent to Participant B. We'll continue when they respond.",
-          }),
-        });
-        return;
-      }
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -177,9 +162,20 @@ async function main() {
     record("Local confirmation keeps unconfirmed draft private until A confirms sending");
 
     // 3. A confirms via mediator reply ("Yes, send it") -> triggers real handoff & waiting screen!
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await pageA.route("**/api/rooms/*/send_proposal", async route => {
+      await gate;
+      await route.continue();
+    }, {times:1});
     await pageA.getByLabel("Reply to mediator").fill("Yes, send it.");
     await pageA.getByRole("button", { name: "Send", exact: true }).click();
     await expect(pageA.locator(".guide.is-waiting-screen")).toBeVisible({ timeout: 10000 });
+    try {
+      await expect(pageA.locator(".guide-title")).toContainText("Sending proposal");
+      await expect(pageA.locator(".waiting-support")).toHaveCount(0);
+    } finally { release(); }
+    record("No sent message before server acknowledgement");
     await expect(pageA.locator(".guide-title")).toContainText("Waiting for Participant B.");
     await expect(pageA.locator(".waiting-support")).toContainText("Your proposal has been sent.");
     await expect(pageA.locator(".guide .reply")).toHaveCount(0);
@@ -189,7 +185,7 @@ async function main() {
     await expect(pageA.getByRole("button", { name: /Talk to Mediator/i })).toHaveCount(0);
     await pageA.waitForTimeout(450);
     await pageA.screenshot({ path: `${outDir}/outgoing-waiting-a.png` });
-    record("Dedicated outgoing waiting screen hides composer, tools & bottombar (via verbal/typed confirm_send)");
+    record("Dedicated outgoing waiting screen hides composer, tools & bottombar (via explicit typed command)");
 
     // 4. B immediately receives focused incoming approval screen!
     await expect(pageB.locator(".guide.is-incoming-screen")).toBeVisible({ timeout: 10000 });
@@ -222,6 +218,9 @@ async function main() {
     record("Waiting and incoming states persist and recover accurately after page reload");
 
     // 7. Reopening a room in a fresh tab after a proposal was sent lands directly on incoming screen!
+    await pageB.goto("about:blank");
+    await pageA.waitForTimeout(3200);
+    await expect(pageA.locator(".guide.is-waiting-screen")).toBeVisible();
     const ctxB2 = await browser.newContext({ viewport: { width: 1280, height: 820 } });
     const pageB2 = await ctxB2.newPage();
     await pageB2.goto(BASE);
@@ -232,7 +231,9 @@ async function main() {
     await pageB2.goto(inviteUrl);
     await expect(pageB2.locator(".guide.is-incoming-screen")).toBeVisible({ timeout: 10000 });
     await ctxB2.close();
-    record("Reopening room after proposal was sent restores incoming decision screen immediately");
+    await pageB.goto(inviteUrl);
+    await expect(pageB.locator(".guide.is-incoming-screen")).toBeVisible({timeout:10000});
+    record("Recipient leaving never approves a pending proposal. Reopening with the seat token restores the decision.");
 
     // 8. Counteroffer reverses roles cleanly!
     await pageB.getByRole("button", { name: "Suggest a change", exact: true }).click();
@@ -292,8 +293,7 @@ async function main() {
 
     // 12. Mutual acceptance shows resolved confirmation beat and advances both clients to next issue!
     await pageB.getByRole("button", { name: "Accept", exact: true }).click();
-    await expect(pageA.locator(".resolved-seal")).toBeVisible({ timeout: 10000 });
-    await expect(pageB.locator(".resolved-seal")).toBeVisible({ timeout: 10000 });
+    await Promise.all([pageA, pageB].map(p => expect(p.locator(".resolved-seal")).toBeVisible({ timeout: 10000 })));
     await pageA.waitForTimeout(150);
     await pageA.screenshot({ path: `${outDir}/resolved-beat-a.png` });
     await expect(pageA.locator(".guide .reply")).toBeVisible({ timeout: 10000 });
@@ -311,6 +311,16 @@ async function main() {
     await expect(pageA.locator(".guide .reply")).toBeVisible({ timeout: 10000 });
     await expect(pageA.locator(".resolved-note")).toContainText(/declined/i);
     record("Details sheet preserves evidence and allows declining without counteroffer");
+
+    await resolveTogether(pageA, pageB);
+    await expect(pageB.locator(".stage--agreement")).toBeVisible({ timeout: 12000 });
+    await pageA.locator(".confirm-card--a").click();
+    await expect(pageB.locator(".confirm-card--a input")).toBeChecked({ timeout: 12000 });
+    await pageB.locator(".confirm-card--b").click();
+    await expect(pageA.locator(".stage--agreement.is-complete")).toBeVisible({ timeout: 12000 });
+    await expect(pageA.locator(".agreement-meta-pills")).toContainText(/PAKKA-[A-F0-9]{10}/);
+    expect(await pageB.locator(".agreement-meta-pills").innerText()).toEqual(await pageA.locator(".agreement-meta-pills").innerText());
+    record("Final confirmation and receipt match on two devices");
 
     // Clean up test room.
     await pageA.evaluate(
@@ -337,8 +347,7 @@ async function main() {
     await ctxIn.close();
     record("In-person shared-device mode & interactive judge demo preserved");
 
-    void classicExample;
-    void resolveTogether;
+    // The test never targets a deployment or a shared store.
 
     expect(errors, `Page errors: ${errors.join(" | ")}`).toEqual([]);
     console.log("\nSUMMARY:");

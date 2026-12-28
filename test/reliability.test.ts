@@ -57,7 +57,7 @@ function withTempStore(t: test.TestContext) {
   return { dir, storePath };
 }
 
-test("simultaneous conflicting mediator proposals resolve deterministically with conflict details, and identical proposals auto-converge", async (t) => {
+test("simultaneous conflicting mediator proposals resolve deterministically with conflict details, and stale matching words still require approval", async (t) => {
   withTempStore(t);
   const {
     room: { id },
@@ -139,7 +139,7 @@ test("simultaneous conflicting mediator proposals resolve deterministically with
   assert.equal(dupSender.status, 409);
   assert.equal((await dupSender.json()).code, "already_pending");
 
-  // 3. Other side simultaneously submits the EXACT SAME wording -> auto-converges into agreement!
+  // Identical content cannot stand in for accepting a specific proposal.
   const otherTok = winnerJson.proposal.by === "a" ? tokB : tokA;
   const converge = await call(
     "send_proposal",
@@ -153,13 +153,11 @@ test("simultaneous conflicting mediator proposals resolve deterministically with
     },
     "device_bravo_002",
   );
-  assert.equal(converge.status, 200);
-  const convergeJson = await converge.json();
-  assert.equal(convergeJson.outcome, "apply");
-  assert.equal(convergeJson.converged, true);
-  assert.equal(convergeJson.proposal, null);
-  assert.equal(convergeJson.rows[openIdx].value, winnerJson.proposal.value);
-  assert.equal(convergeJson.recentConflict.resolved, "converged");
+  assert.equal(converge.status, 409);
+  const pending = (await converge.json()).room;
+  assert.equal(pending.proposal.id, winnerJson.proposal.id);
+  assert.equal(pending.rows[openIdx].value, "");
+  assert.equal(pending.version, winnerJson.version);
 });
 
 test("stale rooms expire cleanly, corrupt proposals self-heal, and stale file locks are reaped", async (t) => {

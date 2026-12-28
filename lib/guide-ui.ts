@@ -125,15 +125,15 @@ export interface GuideStrings {
 export const guideUI: Record<Language, GuideStrings> = {
   en: {
     person: "In person",
-    device: "Share one device.",
+    device: "Take turns on one device.",
     room: "Online room",
-    separate: "Join from separate devices.",
+    separate: "Create or join on separate devices.",
     voicesArtLabel:
       "Two people sharing different views, their speech bubbles overlapping",
     review: "Review my account",
     lock: "Lock my account",
     understood: "Did I understand you correctly?",
-    privateHint: "Only you can see this until both accounts are locked.",
+    privateHint: "Speak or type your version. It stays hidden from the other person until both accounts are locked.",
     reviewExactWords: "Review your exact words",
     lockExplanation:
       "I’ll lock your original words. Both accounts become visible only after both locks.",
@@ -155,7 +155,7 @@ export const guideUI: Record<Language, GuideStrings> = {
     useSealedLink: "Use a sealed link",
     createSealedLink: "Create a sealed link",
     liveRoomNote:
-      "Live rooms sync across devices and expire after 24 hours of inactivity. Sealed links are for one-device review.",
+      "Live rooms sync for up to 24 hours after the last change. A sealed link lets you finish together on one device.",
     sealedRoomNote:
       "Live sync is unavailable here. Send an encrypted link, then finish together on the recipient’s device.",
     haveRoomCode: "Have a room code?",
@@ -210,11 +210,11 @@ export const guideUI: Record<Language, GuideStrings> = {
     additionalTerm: "Additional term",
     propose: "Propose wording",
     dismiss: "Dismiss proposal",
-    answer: "Speak or type your correction…",
+    answer: "Speak or type a change…",
     answerProposal: "Tell me what to change…",
     turn: "Your turn",
     turnSwitch: (who) => `${who}’s turn · Switch`,
-    thinking: "Thinking…",
+    thinking: "Reading your wording…",
     saving: "Saving…",
     speaking: "Speaking…",
     openCount: (n) => `${n} open`,

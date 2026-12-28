@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs";
 async function main() {
   const url = process.argv[2] || "http://localhost:3000";
   mkdirSync(".local", { recursive: true });
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: ["--disable-webgl"] });
   try {
     const page = await browser.newPage({
       viewport: { width: 1365, height: 850 },
@@ -45,6 +45,8 @@ async function main() {
     await page.screenshot({ path: ".local/review.png", fullPage: true });
     await button("All terms").click();
     await button("Listen").click();
+    const listenSheet = page.getByRole("dialog");
+    await expect(listenSheet.locator(".readout-text")).toContainText(/[\u0900-\u097f]/, { timeout: 40000 });
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Listen", exact: true })
@@ -61,6 +63,7 @@ async function main() {
     await expect(
       page.getByRole("heading", { name: "Confirm together" }),
     ).toBeVisible({ timeout: 15000 });
+    await page.locator(".receipt-translations summary").click();
     await expect(page.locator("p[lang=hi]")).toContainText(/[\u0900-\u097f]/, {
       timeout: 35000,
     });

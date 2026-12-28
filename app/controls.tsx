@@ -93,6 +93,10 @@ export function LanguagePicker({
     };
   }, [open, language]);
 
+  useEffect(() => {
+    if (open) document.getElementById(listId + "-" + activeIndex)?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, open, listId]);
+
   function select(id: Language) {
     change(id);
     setOpen(false);
@@ -136,11 +140,13 @@ export function LanguagePicker({
         type="button"
         className={`picker ${compact ? "picker--compact" : ""} ${open ? "is-open" : ""}`}
         aria-label={label}
+        aria-describedby={open ? listId + "-" + activeIndex : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={handleTriggerKey}
+        onBlur={(e) => { if (!rootRef.current?.contains(e.relatedTarget)) setOpen(false); }}
       >
         {icon ?? <Languages size={15} strokeWidth={1.75} />}
         <span className="picker-value" lang={language}>
@@ -174,6 +180,8 @@ export function LanguagePicker({
               return (
                 <li
                   key={id}
+                  id={listId + "-" + idx}
+                  onMouseDown={e => e.preventDefault()}
                   role="option"
                   aria-selected={selected}
                   className={`dd-option ${selected ? "is-selected" : ""} ${active ? "is-active" : ""}`}

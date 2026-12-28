@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { z } from "zod";
 import {
   AudioLines,
+  Volume2,
+  Mic,
   Check,
   ChevronDown,
   ChevronUp,
@@ -28,32 +29,6 @@ import {
 
 type Draft = { row: Row; index: number; value: string; source: string };
 
-const toolCallSchema = z.object({
-  type: z.literal("server.event.tool_call"),
-  name: z.string().optional(),
-  tool_name: z.string().optional(),
-  arguments: z.unknown().optional(),
-  args: z.unknown().optional(),
-  parameters: z.unknown().optional(),
-});
-
-function parseToolArgs(raw: unknown): Record<string, unknown> {
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    return raw as Record<string, unknown>;
-  }
-  if (typeof raw === "string") {
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
-    } catch {
-      return {};
-    }
-  }
-  return {};
-}
-
 export function MediatorPanel({
   rows,
   current,
@@ -70,8 +45,6 @@ export function MediatorPanel({
   onApply,
   onDraft,
   onSendProposal,
-  onAcceptProposal,
-  onCounteroffer,
   onSwitchToText,
 }: {
   rows: Row[];
@@ -93,8 +66,6 @@ export function MediatorPanel({
     value: string,
     source?: string,
   ) => Promise<{ ok: boolean; action?: string }>;
-  onAcceptProposal?: () => Promise<{ ok: boolean; action?: string }>;
-  onCounteroffer?: () => void;
   onSwitchToText?: () => void;
 }) {
   const g = guideUI[siteLanguage];
@@ -116,7 +87,8 @@ export function MediatorPanel({
   const call = useRef<ConversationAgent | null>(null);
   const audioRef = useRef<{ stop: () => Promise<void> } | null>(null);
   const generation = useRef(0);
-  const userStoppedRef = useRef(false);
+
+  const [callState, setCallState] = useState("idle");
   const [phase, setPhase] = useState<
     "ready" | "connecting" | "connected" | "error" | "disconnected" | "ended"
   >("ready");
@@ -131,10 +103,7 @@ export function MediatorPanel({
     "ready",
   );
   const latest = useRef(rows);
-  const latestDrafts = useRef(drafts);
-  const latestContext = useRef(context);
   const latestOnDraft = useRef(onDraft);
-  const latestOnSend = useRef(onSendProposal);
   const log = useRef<HTMLDivElement>(null);
   const panelScroll = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLButtonElement>(null);
@@ -145,18 +114,8 @@ export function MediatorPanel({
     latest.current = rows;
   }, [rows]);
   useEffect(() => {
-    latestDrafts.current = drafts;
-  }, [drafts]);
-  useEffect(() => {
-    latestContext.current = context;
-  }, [context]);
-  useEffect(() => {
     latestOnDraft.current = onDraft;
   }, [onDraft]);
-  useEffect(() => {
-    latestOnSend.current = onSendProposal;
-  }, [onSendProposal]);
-
   useEffect(() => {
     if (drafts.length && panelScroll.current) panelScroll.current.scrollTop = 0;
   }, [drafts, compact]);
@@ -177,7 +136,6 @@ export function MediatorPanel({
   }, [phase]);
 
   const end = useCallback(() => {
-    userStoppedRef.current = true;
     generation.current++;
     const agent = call.current;
     const audio = audioRef.current;
@@ -220,40 +178,16 @@ export function MediatorPanel({
     const timer = setTimeout(async () => {
       setChecking("pending");
       try {
-        // If we are in an online room and a draft is already waiting on the main
-        // screen, a short explicit confirmation sends it automatically.
-        const activeDraft = latestDrafts.current[0];
-        const ctx = latestContext.current;
-        if (
-          isOnline &&
-          activeDraft &&
-          ctx.authorizedActions.includes("confirm_send_proposal") &&
-          speech.split(/\s+/).length <= 7 &&
-          /\b(yes|yeah|yep|send it|go ahead|looks good|confirm|correct|that works|okay send|ok send)\b/i.test(
-            speech,
-          ) &&
-          !/\b(no|not|don't|dont|wait|change|instead|cancel)\b/i.test(speech)
-        ) {
-          const outcome = await latestOnSend.current?.(
-            activeDraft.index,
-            activeDraft.value,
-            speech,
-          );
-          if (outcome?.ok) {
-            setDrafts([]);
-            end();
-            onActive(false);
-            setPhase("ended");
-            onDock("closed");
-          }
-          setChecking("ready");
-          return;
-        }
+        // Only verified, verbatim participant speech can populate a draft.
         const res = await post("mediation", { speech, open }, ctrl.signal);
         const {
           suggestions,
         }: { suggestions: { id: number; value: string }[] } = await res.json();
         if (ctrl.signal.aborted) return;
+        if (latest.current !== snapshot) {
+          setChecking("ready");
+          return;
+        }
         // A row object changes on every edit, so stale suggestions cannot
         // overwrite manual edits or move to a different issue after deletion.
         const next = suggestions.map(({ id, value }) => ({
@@ -273,11 +207,7 @@ export function MediatorPanel({
         // Surface the extracted wording directly on the main screen so it is
         // never buried inside a minimized/hidden mediator modal.
         if (next.length > 0) {
-          latestOnDraft.current?.(
-            next[0].index,
-            next[0].value,
-            next[0].source,
-          );
+          latestOnDraft.current?.(next[0].index, next[0].value, next[0].source);
         }
         setChecking("ready");
       } catch {
@@ -292,9 +222,8 @@ export function MediatorPanel({
 
   async function handleSendOnlineDraft(dItem: Draft) {
     if (!onSendProposal || sendingDraft) return;
-    const rowIdx = latest.current.indexOf(dItem.row);
-    const idx = rowIdx >= 0 ? rowIdx : dItem.index;
-    if (!latest.current[idx]) return;
+    const idx = latest.current.indexOf(dItem.row);
+    if (idx < 0 || latest.current[idx].value) return;
     setSendingDraft(true);
     try {
       const outcome = await onSendProposal(idx, dItem.value, dItem.source);
@@ -311,64 +240,7 @@ export function MediatorPanel({
     }
   }
 
-  async function handleToolEvent(event: unknown) {
-    const parsed = toolCallSchema.safeParse(event);
-    if (!parsed.success) return;
-    const name = (parsed.data.name || parsed.data.tool_name || "").toLowerCase();
-    const args = parseToolArgs(
-      parsed.data.arguments ?? parsed.data.args ?? parsed.data.parameters,
-    );
-    const ctx = latestContext.current;
-
-    if (name === "propose_wording" || name === "draft_proposal") {
-      if (!ctx.authorizedActions.includes("draft_proposal")) return;
-      const wording = typeof args.value === "string" ? args.value.trim() : "";
-      const rawIdx =
-        typeof args.index === "number"
-          ? args.index
-          : (ctx.issueIndex ?? current ?? 0);
-      const targetRow = latest.current[rawIdx];
-      if (!wording || wording.length > 400 || !targetRow) return;
-      setDrafts((old) => [
-        { row: targetRow, index: rawIdx, value: wording, source: wording },
-        ...old.filter((x) => x.row !== targetRow),
-      ]);
-      latestOnDraft.current?.(rawIdx, wording, wording);
-      return;
-    }
-
-    if (name === "send_proposal" && isOnline && onSendProposal) {
-      if (!ctx.authorizedActions.includes("confirm_send_proposal")) return;
-      const wording = typeof args.value === "string" ? args.value.trim() : "";
-      const matched = latestDrafts.current.find(
-        (dItem) => !wording || dItem.value.trim() === wording,
-      );
-      if (matched) {
-        await handleSendOnlineDraft(matched);
-      }
-      return;
-    }
-
-    if (name === "accept_proposal" && isOnline && onAcceptProposal) {
-      if (!ctx.authorizedActions.includes("accept_proposal")) return;
-      const res = await onAcceptProposal();
-      if (res.ok) {
-        end();
-        onActive(false);
-        setPhase("ended");
-        onDock("closed");
-      }
-      return;
-    }
-
-    if (name === "counteroffer" && isOnline && onCounteroffer) {
-      if (!ctx.authorizedActions.includes("counteroffer")) return;
-      onCounteroffer();
-    }
-  }
-
   async function connect() {
-    userStoppedRef.current = false;
     const version = ++generation.current;
     setLines([]);
     setElapsed(0);
@@ -378,6 +250,29 @@ export function MediatorPanel({
     setErrorReason("none");
     onActive(true);
     setPhase("connecting");
+    setCallState("idle");
+    const failed = (err: unknown) => {
+      if (version === generation.current) {
+        const errName = (err as { name?: string })?.name ?? "";
+        const errMsg = (err as { message?: string })?.message ?? "";
+        const denied =
+          errName === "NotAllowedError" ||
+          errName === "PermissionDeniedError" ||
+          /permission|denied|notallowed/i.test(errMsg);
+        end();
+        onActive(false);
+        setErrorReason(denied ? "mic_denied" : "generic");
+        setPhase("error");
+        onDock("expanded");
+      }
+    };
+    let micReady = false,
+      socketReady = false;
+    const connected = () => {
+      if (!micReady || !socketReady || version !== generation.current) return;
+      setPhase("connected");
+      if (window.matchMedia("(max-width: 959px)").matches) onDock("compact");
+    };
     try {
       const { ConversationAgent, BrowserAudioInterface, InteractionType } =
         await import("../generated/voice.js");
@@ -388,12 +283,27 @@ export function MediatorPanel({
       // Guarantee microphone tracks are stopped even if end() fires while start() is pending.
       const origStart = audioInterface.start.bind(audioInterface);
       audioInterface.start = async (cb) => {
-        await origStart(cb);
-        if (version !== generation.current) {
-          await audioInterface.stop().catch(() => {});
+        try {
+          await origStart(cb);
+          micReady = true;
+          connected();
+        } catch (err) {
+          // The SDK starts audio in a detached WebSocket handler. Let it finish setup
+          // before stopping its queues and reporting the error to the participant.
+          window.setTimeout(() => failed(err), 0);
+        } finally {
+          if (version !== generation.current)
+            await audioInterface.stop().catch(() => {});
         }
       };
       audioRef.current = audioInterface;
+      const disconnected = () => {
+        if (generation.current !== version) return;
+        end();
+        onActive(false);
+        setPhase("disconnected");
+        onDock("expanded");
+      };
       const agent = new ConversationAgent({
         apiKey: "",
         baseUrl: "/api/voice/",
@@ -410,10 +320,10 @@ export function MediatorPanel({
           agent_variables: buildVoiceAgentVariables(rows, context),
         },
         audioInterface,
-        eventCallback: async (event) => {
-          if (generation.current !== version) return;
-          await handleToolEvent(event);
+        stateCallback: (state) => {
+          if (version === generation.current) setCallState(state);
         },
+        // A voice event cannot send, approve or modify room state.
         transcriptCallback: async (msg) => {
           if (generation.current !== version) return;
           const text = msg.content.trim();
@@ -435,15 +345,7 @@ export function MediatorPanel({
           setChecking("ready");
           setTurn({ speech, rows: latest.current });
         },
-        endCallback: async () => {
-          if (generation.current === version) {
-            const unexpected = !userStoppedRef.current;
-            call.current = null;
-            generation.current++;
-            onActive(false);
-            setPhase(unexpected ? "disconnected" : "ended");
-          }
-        },
+        endCallback: async () => disconnected(),
       });
       call.current = agent;
       await agent.start();
@@ -451,24 +353,13 @@ export function MediatorPanel({
         await agent.stop();
         return;
       }
+      // A transport close can resolve waitForDisconnect without firing the SDK end callback.
+      void agent.waitForDisconnect().then(disconnected, disconnected);
       if (!(await agent.waitForConnect(12))) throw new Error("timeout");
-      if (version === generation.current && call.current === agent) {
-        setPhase("connected");
-        if (window.matchMedia("(max-width: 959px)").matches) onDock("compact");
-      }
+      socketReady = true;
+      connected();
     } catch (err) {
-      if (version === generation.current) {
-        const errName = (err as { name?: string })?.name ?? "";
-        const errMsg = (err as { message?: string })?.message ?? "";
-        const denied =
-          errName === "NotAllowedError" ||
-          errName === "PermissionDeniedError" ||
-          /permission|denied|notallowed/i.test(errMsg);
-        end();
-        onActive(false);
-        setErrorReason(denied ? "mic_denied" : "generic");
-        setPhase("error");
-      }
+      failed(err);
     }
   }
 
@@ -554,11 +445,21 @@ export function MediatorPanel({
           onClick={() => onDock(compact ? "expanded" : "compact")}
         >
           <span className="med-icon">
-            <AudioLines size={21} />
+            {phase === "connected" && callState === "speaking" ? (
+              <Volume2 size={21} />
+            ) : phase === "connected" && callState === "listening" ? (
+              <Mic size={21} />
+            ) : (
+              <AudioLines size={21} />
+            )}
           </span>
           <span className="med-heading">
             <strong>
-              {compact && pending.length ? pending[0].row.topic : t.aiMediator}
+              {compact && pending.length
+                ? pending[0].row.topic
+                : phase === "connected" && callState === "listening"
+                  ? t.listening
+                  : t.aiMediator}
             </strong>
             <span className="med-state">
               <span role="status">{status}</span>
@@ -634,9 +535,7 @@ export function MediatorPanel({
             <p>{d.medConnectingBody}</p>
           ) : phase === "connected" ? (
             <p>
-              {isOnline
-                ? h.voiceDraftSendNote(otherLabel)
-                : d.medConnectedBody}
+              {isOnline ? h.voiceDraftSendNote(otherLabel) : d.medConnectedBody}
             </p>
           ) : phase === "ended" ? (
             <p>{d.medEndedBody}</p>
@@ -776,7 +675,9 @@ export function MediatorPanel({
               >
                 {lines.map((line, i) => (
                   <p key={i} data-speaker={line.user ? "user" : "bot"}>
-                    <strong>{line.user ? d.medYouSpeaker : t.aiMediator}</strong>{" "}
+                    <strong>
+                      {line.user ? d.medYouSpeaker : t.aiMediator}
+                    </strong>{" "}
                     {line.text}
                   </p>
                 ))}

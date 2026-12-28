@@ -170,7 +170,7 @@ export async function structured<T extends z.ZodObject>(
   try {
     return await runOnce(5500, 0.12);
   } catch (err) {
-    if (err instanceof Problem) throw err;
+    if (!(err instanceof SyntaxError || err instanceof z.ZodError)) throw err;
     // Retry once on malformed/truncated JSON from the LLM
     return await runOnce(
       7500,
@@ -180,11 +180,30 @@ export async function structured<T extends z.ZodObject>(
   }
 }
 
+// The model sometimes compresses a delivery charge into a matching date or
+// price. Keep a separate, directly quoted cost row if it missed the clause.
+export function preserveDeliveryCost(sources: Submissions, rows: RawTerm[]): RawTerm[] {
+  const cost = /(?:\b(?:free|paid)\s+(?:delivery|shipping)\b|\b(?:delivery|shipping)(?:\s+(?:costs?|charges?|fees?))?\s+(?:is\s+)?(?:not included|included|excluded|free|extra|₹[\d,]+(?:\.\d+)?)|ডেলিভারি\s+ফ্রি|டெலிவரி\s+இலவசம்|मुफ्त डिलीवरी)/i;
+  const a = sources.a.text.match(cost)?.[0] ?? "";
+  const b = sources.b.text.match(cost)?.[0] ?? "";
+  if ((!a && !b) || rows.some(row => cost.test(row.a) || cost.test(row.b) ||
+      /(?:delivery|shipping|freight).*(?:cost|fee|charge|inclusion)/i.test(row.topic) ||
+      (/(?:delivery|shipping)/i.test(row.topic) && /included|extra|free|excluded/i.test(row.a + " " + row.b)))) return rows;
+  // No guess about a missing cost if a different expression might describe it.
+  if (rows.length >= 12) return rows;
+  return [...rows, {
+    topic: "Delivery cost", category: "delivery", a, b,
+    sourceExcerptA: a, sourceExcerptB: b,
+    question: "Who pays for delivery, and how much?",
+  }];
+}
+
 export async function extract(sources: Submissions): Promise<RawTerm[]> {
   const prompt = `Build a side-by-side canonical comparison table for two deal submissions a and b.
 Extract up to 12 distinct material terms. Each row compares ONE atomic fact (including matching facts!).
 Rules:
 - Extract EVERY distinct clause (price, tax/GST, advance, deposit, refundability, notice period, lock-in, rent hike, quantity, revisions, scope, IP/source files, delivery/deadline, warranty). Do not stop after the first row.
+- Separate payment milestones. Distinguish delivery timing from who pays for delivery, even when both are in one sentence. Check each side for one-sided details before returning the table.
 - Column a uses ONLY a.text; column b uses ONLY b.text. Empty string "" if that side did not state the fact.
 - Never infer acceptance, never invent amounts/tax rates/deadlines, never merge separate facts into one row.
 - Keep canonical values short and normalized in plain English with Arabic digits (e.g. "INR 50000 + 18% GST", "INR 50000 inclusive of GST", "INR 40000 non-refundable", "20 wooden chairs", "30 days", "2 months (INR 40000)").
@@ -220,11 +239,11 @@ Now analyze ONLY the actual submissions below.`;
     if (retry.terms.length > terms.length) terms = retry.terms;
   }
   const normalized = normalize(terms);
-  return normalized.map((row) => ({
+  return preserveDeliveryCost(sources, normalized.map((row) => ({
     ...row,
     sourceExcerptA: verifyExcerpt(sources.a.text, row.sourceExcerptA),
     sourceExcerptB: verifyExcerpt(sources.b.text, row.sourceExcerptB),
-  }));
+  })));
 }
 
 export function normalize<T extends { topic: string; a: string; b: string }>(
@@ -344,9 +363,9 @@ export function mergeDecision({
   let decisionSource: ComparisonTerm["decisionSource"];
   let explanation = term.explanation?.trim() ?? "";
 
-  if (!term.a.trim() || !term.b.trim()) {
+  if (!term.a.trim() || !term.b.trim() || det.status === "missing") {
     status = "missing";
-    confidence = 1;
+    confidence = det.confidence ?? 1;
     decisionSource = "deterministic";
     explanation = det.reason || explanation;
   } else if (det.status === "conflicting") {
@@ -411,6 +430,12 @@ export function mergeDecision({
       explanation || "Automatic review was unavailable — confirm this term directly.";
   }
 
+  // Never prefill a match without an original quote from each side.
+  if (status === "aligned" && (!base.sourceExcerptA || !base.sourceExcerptB)) {
+    status = "needs_confirmation";
+    explanation = "A matching excerpt could not be verified in both accounts. Review the original words.";
+  }
+
   const question =
     term.question?.trim() &&
     !/^what should both parties agree on for /i.test(term.question.trim())
@@ -468,6 +493,7 @@ export async function classify(
       questions,
     });
     prismAnswers = res.answers as Record<string, unknown>;
+    if (!prismAnswers) prismStatus = "unavailable";
   } catch {
     prismStatus = "unavailable";
   }
@@ -478,6 +504,7 @@ export async function classify(
       | undefined;
     if (prismAnswers) {
       const parsed = prismAnswer.safeParse(prismAnswers["t" + i]);
+      if (!parsed.success) prismStatus = "unavailable";
       if (parsed.success) {
         prism = {
           choice: parsed.data.choice,
@@ -489,7 +516,7 @@ export async function classify(
   });
 
   return {
-    terms: enrichFinancialImpacts(merged),
+    terms: merged,
     prismStatus,
   };
 }
@@ -532,7 +559,7 @@ export async function compare(sources: Submissions): Promise<Comparison> {
       .catch(() => ({ flags: [] as ReviewFlag[], status: "unavailable" as const })),
   ]);
 
-  const enriched = applyAuditFlags(classifiedResult.terms, auditResult.flags);
+  const enriched = enrichFinancialImpacts(applyAuditFlags(classifiedResult.terms, auditResult.flags));
   return {
     terms: enriched,
     flags: auditResult.flags,
@@ -578,10 +605,9 @@ export async function recheckTerm(input: {
         },
       },
     });
-    const ans = res.answers?.clarity as
-      | { choice?: string; confidence?: number }
-      | undefined;
-    if (ans?.choice === "ambiguous" && (ans.confidence ?? 0) >= 0.65) {
+    const ans = z.object({choice: z.enum(["clear","ambiguous"]), confidence: z.number().min(0).max(1)}).safeParse(res.answers?.clarity);
+    if (!ans.success || ans.data.confidence < 0.65) return { ...det, source: "unavailable" as const };
+    if (ans.data.choice === "ambiguous") {
       return {
         ok: true,
         status: "ambiguous" as TermStatus,
@@ -590,10 +616,10 @@ export async function recheckTerm(input: {
         source: "prism" as const,
       };
     }
+    return { ...det, source: "prism" as const };
   } catch {
-    // Non-blocking advisory check
+    return { ...det, source: "unavailable" as const };
   }
-  return { ...det, source: "deterministic" as const };
 }
 
 export async function compareBaseline105b(sources: Submissions) {

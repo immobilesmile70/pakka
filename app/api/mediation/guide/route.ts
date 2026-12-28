@@ -63,9 +63,7 @@ const interpretation = z.object({
 const command = z.object({
   action: z.enum([
     "propose",
-    "confirm_send",
     "cancel_draft",
-    "accept_proposal",
     "counteroffer",
     "close",
     "repeat",
@@ -77,7 +75,6 @@ const command = z.object({
   ]),
   index: z.number().int(),
   value: z.string(),
-  reply: z.string().optional(),
 });
 
 export const POST = endpoint(async (req) => {
@@ -137,7 +134,7 @@ export const POST = endpoint(async (req) => {
         409,
       );
     }
-    if (data.version !== room.version) {
+    if (data.version !== room.version || (room.proposal?.id ?? null) !== (data.proposalId ?? null)) {
       return Response.json(
         {
           error:
@@ -174,11 +171,15 @@ export const POST = endpoint(async (req) => {
     ...(hasAwaitingRemote
       ? ["clarify"]
       : ["propose", "repeat", "summary", "clarify"]),
-    ...(hasLocalDraft ? ["confirm_send", "cancel_draft"] : []),
-    ...(hasIncomingProposal ? ["accept_proposal", "counteroffer"] : []),
+    ...(hasLocalDraft && !hasAwaitingRemote ? ["cancel_draft"] : []),
+    ...(hasIncomingProposal ? ["counteroffer"] : []),
     ...(!serverProposal && !hasLocalDraft ? ["revisit", "next", "review"] : []),
     ...(hasLocalDraft || hasIncomingProposal ? ["close"] : []),
   ];
+
+  if (hasAwaitingRemote || (data.localDraft && data.localDraft.index !== data.index)) {
+    throw new Problem("Review the current proposal before continuing.", 409);
+  }
 
   const plan = await structured(
     "sarvam-105b",
@@ -195,14 +196,13 @@ Context:
 
 Rules:
 - NEVER imply you spoke to, checked with, or got agreement from ${other} when you have not.
-- If the participant states specific new wording, a correction, a compromise, or picks one side clearly, return action "propose" with a concise standalone replacement for just that term (normalize spoken numbers to digits; INR -> ₹; extra GST -> e.g. "₹50,000 + 18% GST"; never compute totals yourself; preserve units, dates, and qualifiers).
-- If a local draft exists and the participant explicitly confirms sending it (e.g. "yes", "send it", "looks good, send to ${other}"), return action "confirm_send" with value "".
+- If the participant states specific new wording, a correction, a compromise, or picks one side clearly, return action "propose" with a concise standalone replacement for just that term (normalize spoken numbers to digits; INR -> ₹; extra GST without a stated rate -> "GST extra"; never compute totals yourself; preserve units, dates, and qualifiers).
+- Never send, accept, or report a completed action. Only the participant can use the controls to do that.
 - If a local draft exists and the participant wants to drop it without new wording, return action "cancel_draft".
-- If an incoming server proposal from ${other} exists and the participant explicitly accepts it verbatim, return action "accept_proposal".
 - If an incoming server proposal exists and the participant wants to change it without giving exact wording yet, return action "counteroffer".
 - Use "repeat" to read the question again, "revisit" for another term, "next" to skip, "summary" for shared terms, "review" to request final review.
 - Otherwise return "clarify" with ONE short, natural question. Do not repeat the discrepancy unnecessarily.
-- Populate "reply" with ONE brief, warm, human sentence (<= 22 words). For "propose" in online_room say something like "I'll send this wording to ${other} once you confirm." Never claim it is already sent unless action is "confirm_send".
+- Never invent a tax rate, currency or price. Preserve existing qualifiers when correcting a detail. Ask one short question for unresolved ambiguity.
 - For any action other than "propose", set value to "".`,
     {
       terms: terms.map((term, index) => ({ index, ...term })),
@@ -226,6 +226,7 @@ Rules:
 
   if (finalAction === "propose") {
     if (
+      plan.index !== data.index ||
       !terms[plan.index] ||
       !plan.value.trim() ||
       plan.value.length > 400
@@ -239,11 +240,6 @@ Rules:
 
   const safeIndex = terms[plan.index] ? plan.index : data.index;
   const safeValue = finalAction === "propose" ? plan.value.trim() : "";
-  const safeReply =
-    typeof plan.reply === "string" && plan.reply.trim().length <= 260
-      ? plan.reply.trim()
-      : undefined;
-
   // Re-verify room version after the LLM call so a concurrent proposal from the
   // other participant cannot be overridden by a stale routing decision.
   if (data.room) {
@@ -275,7 +271,6 @@ Rules:
     action: finalAction,
     index: safeIndex,
     value: safeValue,
-    reply: safeReply,
     calculation: finalAction === "propose" ? calculate(safeValue) : undefined,
   };
 }, { tier: "ai" });

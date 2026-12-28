@@ -40,6 +40,8 @@ type Prediction = {
   predictedHasRisk: boolean;
   latencyMs: number;
   error?: string;
+  auditStatus?: string;
+  prismStatus?: string;
 };
 
 function computeMetrics(preds: Prediction[]) {
@@ -65,13 +67,13 @@ function computeMetrics(preds: Prediction[]) {
   const exactAcc = valid.length ? exact / valid.length : 0;
   const latencies = valid.map((p) => p.latencyMs).sort((a, b) => a - b);
   const meanLatencyMs = latencies.length
-    ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)
+    ? Number((latencies.reduce((a, b) => a + b, 0) / latencies.length).toFixed(2))
     : 0;
   const p50LatencyMs = latencies.length
     ? latencies[Math.floor(latencies.length * 0.5)]
     : 0;
   const p95LatencyMs = latencies.length
-    ? latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * 0.95))]
+    ? latencies[Math.ceil(latencies.length * 0.95) - 1]
     : 0;
 
   return {
@@ -156,6 +158,9 @@ async function main() {
   const allCases = JSON.parse(readFileSync("eval/cases.json", "utf8")) as EvalCase[];
   let cases =
     splitArg === "all" ? allCases : allCases.filter((c) => c.split === splitArg);
+  const ids = argValue("--ids")?.split(",");
+  if (ids) cases = cases.filter((c) => ids.includes(c.id));
+  if (!cases.length || (ids && ids.length !== cases.length)) throw new Error("Check case IDs and split.");
   if (limitArg > 0) cases = cases.slice(0, limitArg);
 
   console.log(
@@ -182,19 +187,28 @@ async function main() {
       };
     });
     const summary = computeMetrics(preds);
+    const output = argValue("--output") || ".local/eval-offline";
+    mkdirSync(".local", { recursive: true });
+    writeFileSync(output + ".json", JSON.stringify({
+      mode: "deterministic-only", capturedAt: new Date().toISOString(), overall: summary,
+      bySplit: groupMetrics(preds, "split"), byCategory: groupMetrics(preds, "category"), byLanguage: groupMetrics(preds, "language"), cases: preds,
+    }, null, 2) + "\n");
     console.log("Offline deterministic-only metrics:", JSON.stringify(summary, null, 2));
     return;
   }
 
+  mkdirSync(".local", { recursive: true });
+  const output = argValue("--output") || ".local/eval-live";
   // Load existing results when running --baseline-only to merge cleanly
   const prior =
     baselineOnly
-      ? (JSON.parse(readFileSync("docs/eval-results.json", "utf8")) as {
+      ? (JSON.parse(readFileSync(output + ".json", "utf8")) as {
           capturedAt: string;
           pakkaV2: { cases: Prediction[] };
         })
       : null;
 
+  if (prior && prior.pakkaV2.cases.map(c => c.id).join() !== cases.map(c => c.id).join()) throw new Error("Baseline must use the same cases.");
   // Live full PAKKA? v2 pipeline evaluation
   const pakkaPreds = baselineOnly && prior
     ? prior.pakkaV2.cases
@@ -218,13 +232,15 @@ async function main() {
         predictedStatus,
         predictedHasRisk: predictedStatus !== "aligned",
         latencyMs: Date.now() - t0,
+        auditStatus: res.meta.auditStatus,
+        prismStatus: res.meta.prismStatus,
       };
       console.log(
         `[pakka] ${c.id} (${c.split}/${c.category}/${c.language}) exp=${c.expectedStatus} got=${predictedStatus} ${pred.latencyMs}ms`,
       );
       return pred;
     } catch (e) {
-      const msg = e instanceof Error ? e.message.slice(0, 140) : "error";
+      const msg = "Request failed (" + ((e as { statusCode?: number }).statusCode ?? "transport or validation") + ")";
       console.error(`[pakka] ${c.id} ERROR: ${msg}`);
       return {
         id: c.id,
@@ -270,7 +286,7 @@ async function main() {
         );
         return pred;
       } catch (e) {
-        const msg = e instanceof Error ? e.message.slice(0, 140) : "error";
+        const msg = "Request failed (" + ((e as { statusCode?: number }).statusCode ?? "transport or validation") + ")";
         console.error(`[105b]  ${c.id} ERROR: ${msg}`);
         return {
           id: c.id,
@@ -317,7 +333,7 @@ async function main() {
       : {}),
   };
 
-  writeFileSync("docs/eval-results.json", JSON.stringify(report, null, 2));
+  writeFileSync(output + ".json", JSON.stringify(report, null, 2) + "\n");
 
   const pct = (n: number | null) =>
     n === null ? "n/a" : `${(n * 100).toFixed(1)}%`;
@@ -368,8 +384,8 @@ async function main() {
     ),
   );
 
-  writeFileSync("docs/eval-report.md", lines.join("\n") + "\n");
-  console.log("\nWrote docs/eval-results.json and docs/eval-report.md");
+  writeFileSync(output + ".md", lines.join("\n") + "\n");
+  console.log("Wrote results to " + output);
   console.log("PAKKA? v2 overall:", JSON.stringify(report.pakkaV2.overall));
   if (report.baseline105b) {
     console.log("105B alone overall:", JSON.stringify(report.baseline105b.overall));

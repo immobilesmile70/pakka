@@ -1,41 +1,43 @@
-import {classicExample} from "./guided-flow";
+import { classicExample } from "./guided-flow";
 import { chromium, expect } from "@playwright/test";
 import { resolve } from "node:path";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { speak } from "../lib/speech";
 async function main() {
   mkdirSync(".local", { recursive: true });
   const wav = resolve(".local/voice.wav");
-  const speech = await speak(
-    "Please tell us both prices in the disagreement. What amounts did each participant mention?",
-    "en",
-    "wav",
-  );
-  const decision = await speak(
-    "We both agree on a total price of five thousand five hundred rupees.",
-    "en",
-    "wav",
-  );
-  // Leave room for the greeting and keep Chromium from looping during the reply.
-  if (
-    [speech, decision].some(
-      (wav) =>
-        wav.toString("ascii", 36, 40) !== "data" ||
-        wav.readUInt32LE(28) !== 32000,
+  if (!process.argv.includes("--reuse-synthetic") || !existsSync(wav)) {
+    const speech = await speak(
+      "Please tell us both prices in the disagreement. What amounts did each participant mention?",
+      "en",
+      "wav",
+    );
+    const decision = await speak(
+      "We both agree on a total price of five thousand five hundred rupees.",
+      "en",
+      "wav",
+    );
+    // Leave room for the greeting and keep Chromium from looping during the reply.
+    if (
+      [speech, decision].some(
+        (wav) =>
+          wav.toString("ascii", 36, 40) !== "data" ||
+          wav.readUInt32LE(28) !== 32000,
+      )
     )
-  )
-    throw Error("Expected 16 kHz mono PCM WAV");
-  const audio = Buffer.concat([
-    speech.subarray(0, 44),
-    Buffer.alloc(32000 * 3),
-    speech.subarray(44),
-    Buffer.alloc(32000 * 16),
-    decision.subarray(44),
-    Buffer.alloc(32000 * 48),
-  ]);
-  audio.writeUInt32LE(audio.length - 8, 4);
-  audio.writeUInt32LE(audio.length - 44, 40);
-  writeFileSync(wav, audio);
+      throw Error("Expected 16 kHz mono PCM WAV");
+    const audio = Buffer.concat([
+      speech.subarray(0, 44),
+      Buffer.alloc(32000 * 3),
+      speech.subarray(44),
+      Buffer.alloc(32000 * 16),
+      decision.subarray(44),
+      Buffer.alloc(32000 * 48),
+    ]);
+    audio.writeUInt32LE(audio.length - 8, 4);
+    audio.writeUInt32LE(audio.length - 44, 40);
+    writeFileSync(wav, audio);
+  }
   const browser = await chromium.launch({
     args: [
       "--disable-background-timer-throttling",
@@ -157,9 +159,11 @@ async function main() {
       await expect(page.locator(".proposal strong")).toHaveText(value);
       await expect(button("End call")).toBeVisible();
       await page.locator(".proposal .btn").click();
-      await expect(page.locator(".proposal .btn")).toContainText("Participant B");
+      await expect(page.locator(".proposal .btn")).toContainText(
+        "Participant B",
+      );
       await page.locator(".proposal .btn").click();
-      await expect(page.getByText(/resolved$/i).first()).toBeVisible();
+      await expect(page.locator(".guide.is-resolved-screen")).toBeVisible();
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
         .toBeLessThanOrEqual(390);
@@ -169,7 +173,8 @@ async function main() {
     } finally {
       if (await button("End call").isVisible())
         await button("End call").click();
-      if(await button("Close mediator").isVisible())await button("Close mediator").click({ timeout: 3000 });
+      if (await button("Close mediator").isVisible())
+        await button("Close mediator").click({ timeout: 3000 });
     }
   } finally {
     await browser.close();
