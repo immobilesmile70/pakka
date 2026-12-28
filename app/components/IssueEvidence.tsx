@@ -61,12 +61,24 @@ export function IssueEvidence({
   return (
     <section className="issue-evidence">
       <h3>{row.topic}</h3>
-      {row.sourceExcerptA && (
+      <p>
+        <b>{t.participantA}</b> {row.a || t.notStated}
+      </p>
+      <p>
+        <b>{t.participantB}</b> {row.b || t.notStated}
+      </p>
+      {row.explanation && <p>{row.explanation}</p>}
+      {row.question && row.status !== "aligned" && (
+        <p>
+          <b>{row.question}</b>
+        </p>
+      )}
+      {row.sourceExcerptA && row.sourceExcerptA !== row.a && (
         <p>
           <b>{t.participantA}</b> “{row.sourceExcerptA}”
         </p>
       )}
-      {row.sourceExcerptB && (
+      {row.sourceExcerptB && row.sourceExcerptB !== row.b && (
         <p>
           <b>{t.participantB}</b> “{row.sourceExcerptB}”
         </p>

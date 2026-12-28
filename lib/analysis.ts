@@ -5,6 +5,13 @@ export type TermStatus =
   | "ambiguous"
   | "needs_confirmation";
 
+export type ValueState =
+  | "stated_value"
+  | "explicit_absence"
+  | "flexible_undecided"
+  | "ambiguous"
+  | "unstated";
+
 export type TermCategory =
   | "pricing"
   | "tax"
@@ -30,6 +37,9 @@ export type DeterministicCheck = {
   status?: TermStatus;
   confidence?: number;
   reason?: string;
+  question?: string;
+  stateA?: ValueState;
+  stateB?: ValueState;
   financialImpact?: FinancialImpact;
   matchedBy: string[];
 };
@@ -45,7 +55,104 @@ export type MoneyValue = {
 export type TaxMode = "inclusive" | "exclusive" | "exempt" | "unspecified";
 
 const CURRENCY_WORDS_INR =
-  "(?:₹|rs\\.?|inr|rupees?|rupaye|rupaiye|रुपये|रुपए|રૂપિયા|টাকা|ਰੁਪਏ|ரூபாய்|రూపాయలు|ರೂಪಾಯಿ|രൂപ|ଟଙ୍କା)";
+  "(?:₹|rs\\.?|inr|rupees?|rupaye|rupaiye|रुपये|रुपए|रु\\.?|रू\\.?|રૂપિયા|টাকা|ਰੁਪਏ|ரூபாய்|రూపాయలు|ರೂಪಾಯಿ|രൂപ|ଟଙ୍କା)";
+
+const SIMPLE_WORDS: Record<string, number> = {
+  zero: 0,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  thirteen: 13,
+  fourteen: 14,
+  fifteen: 15,
+  sixteen: 16,
+  seventeen: 17,
+  eighteen: 18,
+  nineteen: 19,
+  twenty: 20,
+  thirty: 30,
+  forty: 40,
+  fifty: 50,
+  sixty: 60,
+  seventy: 70,
+  eighty: 80,
+  ninety: 90,
+  ek: 1,
+  do: 2,
+  teen: 3,
+  chaar: 4,
+  char: 4,
+  paanch: 5,
+  panch: 5,
+  das: 10,
+  bees: 20,
+  pachaas: 50,
+  pachas: 50,
+  एक: 1,
+  दो: 2,
+  तीन: 3,
+  चार: 4,
+  पांच: 5,
+  पाँच: 5,
+  दस: 10,
+  बीस: 20,
+  पचास: 50,
+};
+
+const SCALE_WORDS: Record<string, number> = {
+  hundred: 100,
+  sau: 100,
+  सौ: 100,
+  thousand: 1000,
+  thousands: 1000,
+  hazaar: 1000,
+  hazar: 1000,
+  हज़ार: 1000,
+  हजार: 1000,
+  lakh: 100000,
+  lakhs: 100000,
+  lac: 100000,
+  lacs: 100000,
+  लाख: 100000,
+  crore: 10000000,
+  crores: 10000000,
+  करोड़: 10000000,
+};
+
+function convertWordNumbers(input: string): string {
+  const tokenRe =
+    /(?<![\p{L}\p{N}])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousands?|lakhs?|lacs?|crores?|ek|do|teen|chaar|char|paanch|panch|das|bees|pachaas|pachas|sau|hazaar|hazar|एक|दो|तीन|चार|पांच|पाँच|दस|बीस|पचास|सौ|हज़ार|हजार|लाख|करोड़)(?:[-\s]+(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousands?|lakhs?|lacs?|crores?|ek|do|teen|chaar|char|paanch|panch|das|bees|pachaas|pachas|sau|hazaar|hazar|एक|दो|तीन|चार|पांच|पाँच|दस|बीस|पचास|सौ|हज़ार|हजार|लाख|करोड़))*(?![\p{L}\p{N}])/giu;
+  return input.replace(tokenRe, (phrase) => {
+    const words = phrase.toLowerCase().split(/[-\s]+/);
+    // Keep standalone scale words alone unless preceded by a numeric word
+    if (words.length === 1 && SCALE_WORDS[words[0]] !== undefined) return phrase;
+    let total = 0;
+    let current = 0;
+    for (const w of words) {
+      if (SIMPLE_WORDS[w] !== undefined) {
+        current += SIMPLE_WORDS[w];
+      } else if (w === "hundred" || w === "sau" || w === "सौ") {
+        current = (current || 1) * 100;
+      } else if (SCALE_WORDS[w] !== undefined) {
+        total += (current || 1) * SCALE_WORDS[w];
+        current = 0;
+      } else {
+        return phrase;
+      }
+    }
+    const result = total + current;
+    return Number.isFinite(result) ? String(result) : phrase;
+  });
+}
 
 function normalizeIndicDigits(input: string): string {
   // Convert Devanagari, Bengali, Gujarati, Gurmukhi, Oriya, Tamil, Telugu, Kannada, Malayalam digits to ASCII
@@ -139,7 +246,7 @@ function detectCurrency(
 }
 
 export function parseMoney(input: string): MoneyValue | null {
-  const s = cleanText(input);
+  const s = convertWordNumbers(cleanText(input));
   if (!s) return null;
   const taxMode = parseTaxMode(s);
   const gstRate = parseGstRate(s);
@@ -216,10 +323,10 @@ export function formatMoney(amount: number, currency = "INR"): string {
 }
 
 export function parsePercent(input: string): number | null {
-  const s = cleanText(input).toLowerCase();
+  const s = convertWordNumbers(cleanText(input)).toLowerCase();
   const m = s.match(/(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(?:%|percent|per\s*cent|फीसदी|प्रतिशत)/i);
   if (m) return Number(m[1]);
-  if (/\bhalf\b|\bआधा\b|\b50-50\b/i.test(s) && /advance|upfront|deposit|split|payment|share/i.test(s))
+  if (/\bhalf\b|\bआधा\b|\b50-50\b|\baadha\b/i.test(s) && /advance|upfront|deposit|split|payment|share|fee/i.test(s))
     return 50;
   return null;
 }
@@ -227,8 +334,12 @@ export function parsePercent(input: string): number | null {
 export function parseDuration(
   input: string,
 ): { value: number; unit: "day" | "week" | "month" | "year"; daysApprox: number; exactDays?: number } | null {
-  const s = cleanText(input).toLowerCase();
+  const s = convertWordNumbers(cleanText(input)).toLowerCase();
+  const fortnight = s.match(/(?<![a-z0-9.])(?:a\s+|1\s+)?fortnight(?![a-z])/i);
+  if (fortnight) return { value: 14, unit: "day", daysApprox: 14, exactDays: 14 };
   const wordNum: Record<string, number> = {
+    a: 1,
+    an: 1,
     one: 1,
     two: 2,
     three: 3,
@@ -243,13 +354,12 @@ export function parseDuration(
     thirty: 30,
     sixty: 60,
     ninety: 90,
-    a: 1,
     ek: 1,
     do: 2,
     teen: 3,
   };
   const m = s.match(
-    /(?<![a-z0-9.])(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|thirty|sixty|ninety|ek|do|teen|a)\s*[-\s]?(days?|din|दिन|दिवस|ദിവസം|weeks?|hafte|हफ्ते|months?|mahine|महीने|महीना|years?|saal|साल)(?![a-z])/i,
+    /(?<![\p{L}\p{N}.])(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|thirty|sixty|ninety|ek|do|teen|an|a)\s*[-\s]?(days?|din|दिन|दिवस|ദിവസം|weeks?|hafte|hafta|सप्ताह|हफ्ते|हफ्ता|months?|mahine|mahina|maah|महीने|महीना|माह|years?|saal|varsh|साल|वर्ष)(?![\p{L}])/iu,
   );
   if (!m) return null;
   const raw = m[1].toLowerCase();
@@ -258,9 +368,9 @@ export function parseDuration(
   const u = m[2].toLowerCase();
   if (/^(days?|din|दिन|दिवस|ദിവസം)$/.test(u))
     return { value, unit: "day", daysApprox: value, exactDays: value };
-  if (/^(weeks?|hafte|हफ्ते)$/.test(u))
+  if (/^(weeks?|hafte|hafta|सप्ताह|हफ्ते|हफ्ता)$/.test(u))
     return { value, unit: "week", daysApprox: value * 7, exactDays: value * 7 };
-  if (/^(months?|mahine|महीने|महीना)$/.test(u))
+  if (/^(months?|mahine|mahina|maah|महीने|महीना|माह)$/.test(u))
     return { value, unit: "month", daysApprox: value * 30 };
   return { value, unit: "year", daysApprox: value * 365 };
 }
@@ -268,12 +378,20 @@ export function parseDuration(
 export function parseQuantity(
   input: string,
 ): { count: number; unit: string } | null {
-  const s = cleanText(input).toLowerCase();
+  const s = convertWordNumbers(cleanText(input)).toLowerCase();
+  // Normalize "2 rounds of edits/revisions/changes" -> "2 revisions"
+  const revRound = s.match(
+    /(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(?:rounds?\s+of\s+(?:revisions?|edits?|changes?)|(?:revision|edit|change)\s+rounds?|revisions?|edits?)(?![a-z])/i,
+  );
+  if (revRound) {
+    const count = Number(revRound[1]);
+    if (Number.isFinite(count)) return { count, unit: "revision" };
+  }
   // Skip pure money or durations
-  if (parseMoney(s) && !/\b(chairs?|tables?|cakes?|units?|items?|pcs?|pieces?|pages?|screens?|revisions?|rounds?|rooms?|bhk|sq\.?\s*ft|sqft|kg|grams?|litres?|liters?|boxes?|hours?|hrs?)\b/i.test(s))
+  if (parseMoney(s) && !/\b(chairs?|tables?|cakes?|units?|items?|pcs?|pieces?|pages?|screens?|revisions?|edits?|rounds?|rooms?|coats?|bhk|sq\.?\s*ft|sqft|kg|grams?|litres?|liters?|boxes?|hours?|hrs?|workers?|people)\b/i.test(s))
     return null;
   const m = s.match(
-    /(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(chairs?|tables?|cakes?|units?|items?|pcs?|pieces?|pages?|screens?|revisions?|rounds?|rooms?|coats?|bhk|sq\.?\s*ft\.?|sqft|kg|grams?|litres?|liters?|boxes?|hours?|hrs?|workers?|people)(?![a-z])/i,
+    /(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(chairs?|tables?|cakes?|units?|items?|pcs?|pieces?|pages?|screens?|revisions?|edits?|rounds?|rooms?|coats?|bhk|sq\.?\s*ft\.?|sqft|kg|grams?|litres?|liters?|boxes?|hours?|hrs?|workers?|people)(?![a-z])/i,
   );
   if (!m) return null;
   const count = Number(m[1]);
@@ -300,6 +418,8 @@ export function parseQuantity(
     screens: "screen",
     revision: "revision",
     revisions: "revision",
+    edit: "revision",
+    edits: "revision",
     round: "round",
     rounds: "round",
     room: "room",
@@ -420,8 +540,104 @@ export function parseDate(input: string): string | null {
 const VAGUE_RE =
   /(?:\b(?:soon|asap|tbd|tba|tentative(?:ly)?|when\s+convenient|as\s+convenient|depends\s+on|approx(?:imately)?|around|roughly|maybe|probably|possibly|flexible|reasonable|normal\s+wear|standard\s+(?:quality|terms|rates?)|as\s+needed|as\s+applicable|as\s+required|if\s+needed|at\s+actuals?|actuals?|subject\s+to|depending\s+on|best\s+effort|month\s+end|end\s+of\s+(?:the\s+)?month|end\s+of\s+week|early\s+next|before\s+(?:diwali|festival|holi|christmas|new\s+year)|later|eventually|whenever|roughly|ish|etc\.?)\b|lagbhag|dekh\s*lenge|baad\s*mein|shayad|लगभग|जल्द|आसपास|शायद|बाद\s*में|सुमारे|సుమారు|சுமார்|প্রায়|ਲਗਭਗ|સુમારે|ସୁମାର|ഏകദേശം|unclear|unspecified|not\s+specified|to\s+be\s+decided)/i;
 
+const UNSTATED_PLACEHOLDER_RE =
+  /^(?:not\s+(?:stated|mentioned|specified|provided)|unstated|omitted|n\/a|na|-+|—+|none\s+mentioned)$/i;
+
+const EXPLICIT_ABSENCE_RE =
+  /(?:\bno\s+(?:fixed|specific|set|firm|exact|hard|strict|agreed|particular)\s+(?:date|deadline|time(?:line|frame)?|schedule|limit|cap|return\s+date|repayment\s+date|due\s+date|end\s+date|amount|rate|price|duration|period|term)\b|\bno\s+(?:deadline|time\s*limit|due\s+date|return\s+date|repayment\s+date|timeline|lock[-\s]?in|notice(?:\s+period)?|warrant(?:y|ies)|guarantee|refund|cancellation\s*(?:fee|charge|penalty|policy)?|late\s*(?:fee|penalty|charge)|penalty|deposit|security\s+deposit|advance|interest|extra\s*(?:cost|charge|fee)s?|additional\s*(?:cost|charge|fee)s?|revisions?|edits?|hidden\s+(?:cost|charge|fee)s?|obligation|commitment|condition|limit|cap|restriction|rent\s+hike|hike)\b|\bwithout\s+(?:a|any)?\s*(?:fixed|specific|set|firm|exact)?\s*(?:date|deadline|time\s*limit|timeline|lock[-\s]?in|notice|warrant(?:y|ies)|guarantee|refund|penalty|deposit|advance|interest|condition|limit|cap|charge|fee)\b|\bnot\s+(?:fixed|set|guaranteed|refundable|returnable|transferable|included|provided|applicable|required|covered|capped|limited|decided\s+to\s+have)\b|\bnon[-\s]?refundable\b|\bnon[-\s]?cancellable\b|\binterest[-\s]?free\b|\bno\s+return\b|\bno\s+expiry\b|\bno\s+expiration\b|\bopen[-\s]?ended\b|\bunfixed\b|\bunlimited\b|\bwaived\b|\bunconditional\b|\bzero\s+(?:deposit|advance|notice|lock[-\s]?in|interest|penalty|late\s+fee|cancellation\s+fee|warranty|revisions?|fee|charge)\b|^(?:no|none|nil|never)$|\b(?:koi\s+)?(?:fixed|fix|pakka|specific|taya|tay)\s*(?:date|deadline|time|timeline|tarikh|tareekh)?\s*nahi(?:n)?\b|\b(?:warranty|guarantee|refund|lock[-\s]?in|notice|penalty|deposit|advance|interest|deadline|limit|cap|condition)\s*nahi(?:n)?\b|\bbina\s+(?:kisi\s+)?(?:fixed|tay)?\s*(?:date|deadline|notice|lock[-\s]?in|warranty|guarantee|deposit|advance|interest|penalty)\b|कोई\s+(?:तय|निश्चित)\s+(?:तारीख|तिथि|समय|सीमा)\s*नहीं|(?:तारीख|समय\s*सीमा|वारंटी|गारंटी|रिफंड|लॉक-इन|नोटिस|ब्याज|जुर्माना|अग्रिम|डिपॉज़िट)\s*नहीं|तय\s*नहीं|निश्चित\s*नहीं|बिना\s+(?:तय\s+)?(?:तारीख|समय\s*सीमा|वारंटी|गारंटी|ब्याज))/i;
+
+const FLEXIBLE_UNDECIDED_RE =
+  /(?:\bwhenever\s+(?:possible|convenient|ready|able|free|you\s+can|we\s+can|it\s+works|needed)\b|\bwhen\s+(?:possible|convenient|ready|able|free|it\s+works)\b|\bas\s+(?:convenient|and\s+when)\b|\bat\s+(?:your|my|his|her|their|mutual)?\s*convenience\b|\bflexible\b|\bopen[-\s]?ended\b|\btbd\b|\btba\b|\bto\s+be\s+(?:decided|discussed|agreed|confirmed|finalized|determined)\b|\bundecided\b|\bnot\s+(?:yet\s+)?(?:decided|confirmed|finalized|determined|sure)\b|\bwill\s+(?:decide|discuss|confirm|see)\s+later\b|\bwe(?:'ll|\s+will)\s+see\b|\bno\s+rush\b|\bno\s+hurry\b|\bany\s*time\b|\bmutual\s+convenience\b|\bplay\s+it\s+by\s+ear\b|\bas\s+feasible\b|\bjab\s+(?:ho\s+sake|possible\s+ho|suvidha\s+ho|mann\s+kare|chahe|mil\s+jaye)\b|\bdekh\s*lenge\b|\bbaad\s*mein\s*(?:dekhenge|tay|fix|decide)\b|\babhi\s*(?:tay|fix|decide)\s*nahi\b|\bkabhi\s+bhi\b|जब\s*(?:हो\s*सके|सुविधा\s*हो|संभव\s*हो|मन\s*करे)|देख\s*लेंगे|बाद\s*में\s*(?:देखेंगे|तय)|अभी\s*तय\s*नहीं|लचीला|कभी\s*भी)/i;
+
+const NO_EXTRA_COST_RE =
+  /\bno\s+(?:extra|additional|hidden)\s+(?:cost|costs|charge|charges|fee|fees|tax|gst)\b|\b(?:extra|additional)\s+(?:cost|charge|fee|tax|gst)\s+(?:is\s+)?not\b|\bkoi\s+extra\s+(?:charge|fee|cost|tax|gst)\s+nahi\b/i;
+
 export function hasVagueMarker(input: string): boolean {
   return VAGUE_RE.test(cleanText(input));
+}
+
+export function classifyValueState(input: string): ValueState {
+  const s = cleanText(input);
+  if (!s || UNSTATED_PLACEHOLDER_RE.test(s)) return "unstated";
+  // "no extra GST/charges" affirms zero extra cost / all-inclusive rather than absent condition.
+  if (NO_EXTRA_COST_RE.test(s)) return "stated_value";
+  // Explicit absence (e.g. "no fixed date", "no warranty", "non-refundable", "no lock-in")
+  // must stay distinct from both unstated and vague hedging.
+  const hasAbsence = EXPLICIT_ABSENCE_RE.test(s);
+  const hasFlexible = FLEXIBLE_UNDECIDED_RE.test(s);
+  if (hasAbsence && !/\bopen[-\s]?ended\b/i.test(s)) return "explicit_absence";
+  if (hasFlexible) return "flexible_undecided";
+  if (hasAbsence) return "explicit_absence";
+  if (hasVagueMarker(s)) return "ambiguous";
+  return "stated_value";
+}
+
+function hasConcreteCommitment(input: string): boolean {
+  return (
+    parseMoney(input) !== null ||
+    parsePercent(input) !== null ||
+    parseDuration(input) !== null ||
+    parseQuantity(input) !== null ||
+    parseDate(input) !== null
+  );
+}
+
+function hasGenericQuestion(q: string): boolean {
+  const s = q.trim();
+  if (!s) return true;
+  return /^(?:what\s+should\s+both\s+parties\s+agree\s+on|can\s+both\s+parties\s+state\s+a\s+specific|please\s+confirm\s+the\s+exact\s+agreed\s+wording|what\s+(?:is|are)\s+the\s+additional\s+details|can\s+you\s+provide\s+more\s+details|please\s+clarify\s+this\s+term)/i.test(
+    s,
+  );
+}
+
+export function buildSpecificQuestion(params: {
+  topic: string;
+  a: string;
+  b: string;
+  status: TermStatus;
+  stateA?: ValueState;
+  stateB?: ValueState;
+  financialImpact?: FinancialImpact;
+}): string {
+  const { topic, a, b, status, stateA, stateB, financialImpact } = params;
+  const cleanA = a.trim();
+  const cleanB = b.trim();
+  if (status === "missing") {
+    const missing = !cleanA ? "Participant A" : "Participant B";
+    const stated = !cleanA ? cleanB : cleanA;
+    const other = !cleanA ? "Participant B" : "Participant A";
+    return `${missing} didn't mention ${topic}, while ${other} stated "${stated}". Should "${stated}" apply, or should it be excluded or changed?`;
+  }
+  if (status === "needs_confirmation") {
+    if (parseDuration(cleanA) && parseDuration(cleanB)) {
+      return `Participant A says "${cleanA}" and Participant B says "${cleanB}" for ${topic}. Are these treated as equivalent, or does the exact day count matter?`;
+    }
+    return `Participant A says "${cleanA}" and Participant B says "${cleanB}" for ${topic}. Please confirm the exact wording both sides mean.`;
+  }
+  if (status === "conflicting") {
+    if (stateA === "explicit_absence" || stateB === "explicit_absence") {
+      const fixedSide = stateA === "explicit_absence" ? "Participant B" : "Participant A";
+      const fixedVal = stateA === "explicit_absence" ? cleanB : cleanA;
+      const absSide = stateA === "explicit_absence" ? "Participant A" : "Participant B";
+      const absVal = stateA === "explicit_absence" ? cleanA : cleanB;
+      return `For ${topic}, ${fixedSide} expects "${fixedVal}", while ${absSide} states "${absVal}". Should there be "${fixedVal}", or "${absVal}", or another agreed rule?`;
+    }
+    if (financialImpact?.amountDiff !== undefined) {
+      return `For ${topic}, Participant A says "${cleanA}" and Participant B says "${cleanB}" (${financialImpact.formula}). Which exact term applies?`;
+    }
+    return `For ${topic}, Participant A says "${cleanA}" and Participant B says "${cleanB}". Which of these applies, or what middle ground do you both agree on?`;
+  }
+  if (status === "ambiguous") {
+    if (cleanA && cleanB) {
+      return `For ${topic}, Participant A says "${cleanA}" and Participant B says "${cleanB}". What specific rule, date, or amount should replace the open-ended wording?`;
+    }
+    return `What specific rule, date, or amount should both sides commit to for ${topic}?`;
+  }
+  return `Do both sides confirm "${cleanA || cleanB}" for ${topic}?`;
+}
+
+export function isGenericQuestion(q: string): boolean {
+  return hasGenericQuestion(q);
 }
 
 function polarityCheck(
@@ -431,9 +647,8 @@ function polarityCheck(
 ): DeterministicCheck | null {
   const la = a.toLowerCase();
   const lb = b.toLowerCase();
-  const lt = topic.toLowerCase();
 
-  // Refundable vs non-refundable
+  // Refundable vs non-refundable / no refund
   const aNonRef = /\bnon[-\s]?refundable\b|\bnot\s+refundable\b|\bno\s+refund\b/i.test(la);
   const bNonRef = /\bnon[-\s]?refundable\b|\bnot\s+refundable\b|\bno\s+refund\b/i.test(lb);
   const aRef = /\brefundable\b/i.test(la) && !aNonRef;
@@ -442,39 +657,83 @@ function polarityCheck(
     return {
       status: "conflicting",
       confidence: 0.97,
-      reason: "One side states refundable while the other states non-refundable.",
+      reason: `Participant A says "${a}" while Participant B says "${b}" — opposite refundability terms.`,
       matchedBy: ["polarity:refundable"],
     };
   }
 
-  // Included vs excluded / buyer-pays / extra / labour-only vs turnkey
-  const inclRe = /\b(included|inclusive|free\s+(?:delivery|shipping)|covered|turnkey|with\s+materials?)\b/i;
-  const exclRe = /\b(excluded|exclusive|extra|separate|not\s+included|buyer\s+pays|client\s+pays|customer\s+pays|labour[-\s]?only|labor[-\s]?only|pickup\s+only|self[-\s]?pickup)\b/i;
-  const aIncl = inclRe.test(la) && !exclRe.test(la);
-  const bIncl = inclRe.test(lb) && !exclRe.test(lb);
-  const aExcl = exclRe.test(la);
-  const bExcl = exclRe.test(lb);
+  // Strip "no extra cost/charge/fee" before matching "extra" as excluded!
+  const sa = la.replace(NO_EXTRA_COST_RE, "included");
+  const sb = lb.replace(NO_EXTRA_COST_RE, "included");
+
+  // Pickup-only vs delivery/shipping conflict only when opposite side talks about delivery/shipping/courier
+  const aPickup = /\b(pickup\s+only|self[-\s]?pickup|collect\s+(?:the\s+\w+\s+)?from\s+(?:(?:the|our|your|their|my)\s+)?(?:shop|store|office|warehouse))\b/i.test(sa);
+  const bPickup = /\b(pickup\s+only|self[-\s]?pickup|collect\s+(?:the\s+\w+\s+)?from\s+(?:(?:the|our|your|their|my)\s+)?(?:shop|store|office|warehouse))\b/i.test(sb);
+  const aShip = /\b(deliver(?:ed|y)\s+(?:to|included|free)|free\s+(?:delivery|shipping)|shipping\s+(?:is\s+)?free|door\s*delivery|home\s+delivery|courier)\b/i.test(sa);
+  const bShip = /\b(deliver(?:ed|y)\s+(?:to|included|free)|free\s+(?:delivery|shipping)|shipping\s+(?:is\s+)?free|door\s*delivery|home\s+delivery|courier)\b/i.test(sb);
+  if ((aPickup && bShip) || (bPickup && aShip)) {
+    return {
+      status: "conflicting",
+      confidence: 0.94,
+      reason: `For ${topic}, one side expects delivery/shipping ("${aShip ? a : b}") while the other expects store pickup ("${aPickup ? a : b}").`,
+      matchedBy: ["polarity:pickup-vs-delivery"],
+    };
+  }
+
+  // Included vs excluded / billed separately / at actuals / buyer-pays / labour-only vs turnkey
+  const inclRe = /\b(included|including|inclusive|free\s+(?:delivery|shipping)|(?:delivery|shipping)\s+(?:is\s+)?free|covered|turnkey|with\s+materials?|all\s+materials?\s+included|no\s+extra\s+(?:cost|charge|fee))\b/i;
+  const exclRe = /\b(excluded|exclusive|extra|separate(?:ly)?|not\s+included|not\s+covered|at\s+actuals?|billed\s+(?:separately|extra|at\s+actuals?)|charged\s+(?:separately|extra)|payable\s+(?:separately|extra)|buyer\s+pays|client\s+pays|customer\s+pays|labour[-\s]?only|labor[-\s]?only)\b/i;
+  const aIncl = inclRe.test(sa) && !exclRe.test(sa);
+  const bIncl = inclRe.test(sb) && !exclRe.test(sb);
+  const aExcl = exclRe.test(sa) && !inclRe.test(sa);
+  const bExcl = exclRe.test(sb) && !inclRe.test(sb);
   if ((aIncl && bExcl) || (bIncl && aExcl)) {
     return {
       status: "conflicting",
       confidence: 0.95,
-      reason: `Opposite inclusion terms for ${topic}: one side includes it while the other treats it as excluded or extra.`,
+      reason: `Opposite inclusion terms for ${topic}: Participant A says "${a}" while Participant B says "${b}".`,
       matchedBy: ["polarity:inclusion"],
     };
   }
 
-  // Yes/No negation on IP, ownership, warranty, lock-in
-  if (/(ip|ownership|source|warranty|lock[-\s]?in|notice|delivery|material|gst|tax)/i.test(lt)) {
-    const aNo = /^(?:no|none|nil|zero|not\s+(?:included|provided|applicable|transferred|required)|never)\b/i.test(la.trim());
-    const bNo = /^(?:no|none|nil|zero|not\s+(?:included|provided|applicable|transferred|required)|never)\b/i.test(lb.trim());
-    if (aNo !== bNo && !hasVagueMarker(a) && !hasVagueMarker(b)) {
-      return {
-        status: "conflicting",
-        confidence: 0.9,
-        reason: `One side explicitly negates ${topic} while the other expects it.`,
-        matchedBy: ["polarity:negation"],
-      };
-    }
+  // Explicit free shipping/delivery vs delivery charges included -> equivalent
+  const freeDelA = /\b(free\s+(?:delivery|shipping)|(?:delivery|shipping)\s+(?:is\s+)?free|(?:delivery|shipping)\s+charges?\s+(?:are\s+)?included|delivery\s+included)\b/i.test(sa);
+  const freeDelB = /\b(free\s+(?:delivery|shipping)|(?:delivery|shipping)\s+(?:is\s+)?free|(?:delivery|shipping)\s+charges?\s+(?:are\s+)?included|delivery\s+included)\b/i.test(sb);
+  if (freeDelA && freeDelB && !exclRe.test(sa) && !exclRe.test(sb)) {
+    return {
+      status: "aligned",
+      confidence: 0.94,
+      reason: "Both sides indicate delivery/shipping is included at no extra charge.",
+      matchedBy: ["delivery:free-equivalent"],
+    };
+  }
+
+  // Equivalent pickup wording
+  if (aPickup && bPickup && !aShip && !bShip) {
+    return {
+      status: "aligned",
+      confidence: 0.93,
+      reason: "Both sides agree the buyer collects the order directly.",
+      matchedBy: ["delivery:pickup-equivalent"],
+    };
+  }
+
+  // Yes/No negation on ANY agreement topic — skip when opposite side is explicitly flexible/open-ended
+  // or ambiguous so semantic value-state rules handle those nuanced compatibility cases cleanly.
+  const aNo = /^(?:no|none|nil|zero|not\s+(?:included|provided|applicable|transferred|required|covered|offered|allowed|permitted)|never)\b/i.test(la.trim());
+  const bNo = /^(?:no|none|nil|zero|not\s+(?:included|provided|applicable|transferred|required|covered|offered|allowed|permitted)|never)\b/i.test(lb.trim());
+  if (
+    aNo !== bNo &&
+    !NO_EXTRA_COST_RE.test(la) &&
+    !NO_EXTRA_COST_RE.test(lb) &&
+    classifyValueState(aNo ? b : a) === "stated_value"
+  ) {
+    return {
+      status: "conflicting",
+      confidence: 0.92,
+      reason: `Direct disagreement on ${topic}: one side states "${aNo ? a : b}" while the other states "${aNo ? b : a}".`,
+      matchedBy: ["polarity:negation"],
+    };
   }
 
   return null;
@@ -487,13 +746,14 @@ const conditions: [string, RegExp][] = [
   ["lock-in", /\block[-\s]?in\b/i],
   ["late fee", /\b(?:late (?:payment )?(?:fee|penalty)|penalty for delay)\b/i],
   ["refund", /\b(?:refund(?:able|ability)?|money back|deposit (?:is )?returned|paid back)\b/i],
-  ["travel expenses", /\b(?:travel|transport)\s+(?:expenses|costs?|charges?)\b/i],
+  ["travel expenses", /\b(?:travel|transport)(?:\s+(?:expenses?|costs?|charges?|allowance|reimburs\w*)|\s+reimburs\w*)\b/i],
   ["delivery cost", /(?:\b(?:delivery|shipping|freight)\s+(?:charges?|fees?|is\s+free|included|free|extra|₹)|\b(?:free|paid|plus)\s+(?:delivery|shipping)|ডেলিভারি\s+ফ্রি|டெலிவரி\s+இலவசம்|मुफ्त डिलीवरी)/i],
 ];
 
 export function hasMultipleAmounts(value: string) {
-  const first = parseMoney(value);
-  return !!first && !!parseMoney(cleanText(value).replace(first.raw, " "));
+  const normalized = convertWordNumbers(cleanText(value));
+  const first = parseMoney(normalized);
+  return !!first && !!parseMoney(normalized.replace(first.raw, " "));
 }
 
 function compareConditions(a: string, b: string): DeterministicCheck | undefined {
@@ -547,6 +807,8 @@ export function compareDeterministic(term: {
   topic: string;
   a: string;
   b: string;
+  stateA?: ValueState;
+  stateB?: ValueState;
   sourceExcerptA?: string;
   sourceExcerptB?: string;
   category?: TermCategory;
@@ -557,18 +819,46 @@ export function compareDeterministic(term: {
   const exB = cleanText(term.sourceExcerptB ?? "");
   const matchedBy: string[] = [];
 
-  // 1. Missing information — never silently aligned!
-  if (!a || !b) {
-    const missingSide = !a && !b ? "both sides" : !a ? "Participant A" : "Participant B";
+  const textStateA = classifyValueState(a);
+  const textStateB = classifyValueState(b);
+  // Prefer explicit text detection when it recognizes absence/flexibility/unstated;
+  // otherwise honor structured state supplied by the extractor.
+  const stateA: ValueState =
+    textStateA === "unstated"
+      ? "unstated"
+      : textStateA === "explicit_absence" || textStateA === "flexible_undecided"
+        ? textStateA
+        : term.stateA && term.stateA !== "unstated"
+          ? term.stateA
+          : textStateA;
+  const stateB: ValueState =
+    textStateB === "unstated"
+      ? "unstated"
+      : textStateB === "explicit_absence" || textStateB === "flexible_undecided"
+        ? textStateB
+        : term.stateB && term.stateB !== "unstated"
+          ? term.stateB
+          : textStateB;
+
+  // 1. Genuinely unmentioned / missing information — NEVER collapsed with explicit absence!
+  if (stateA === "unstated" || stateB === "unstated") {
+    const missingSide =
+      stateA === "unstated" && stateB === "unstated"
+        ? "both sides"
+        : stateA === "unstated"
+          ? "Participant A"
+          : "Participant B";
     return {
       status: "missing",
       confidence: 1,
-      reason: `${missingSide} did not state a commitment for ${term.topic}.`,
+      stateA,
+      stateB,
+      reason: `${missingSide} did not mention ${term.topic}.`,
       matchedBy: ["presence:missing"],
     };
   }
 
-  // 2. Polarity / tax mode conflicts
+  // 2. Polarity / tax mode conflicts (always run BEFORE generic state rules)
   const taxA = parseTaxMode(a);
   const taxB = parseTaxMode(b);
   const gstRateA = parseGstRate(a);
@@ -598,6 +888,8 @@ export function compareDeterministic(term: {
     return {
       status: "conflicting",
       confidence: 0.98,
+      stateA,
+      stateB,
       reason:
         explicitRate !== undefined
           ? `One side is tax-inclusive and the other adds ${explicitRate}% tax on top.`
@@ -608,12 +900,141 @@ export function compareDeterministic(term: {
   }
 
   const polarity = polarityCheck(a, b, term.topic);
-  if (polarity) return polarity;
+  if (polarity) {
+    return {
+      ...polarity,
+      stateA,
+      stateB,
+      question:
+        polarity.question ??
+        (polarity.status
+          ? buildSpecificQuestion({
+              topic: term.topic,
+              a,
+              b,
+              status: polarity.status,
+              stateA,
+              stateB,
+              financialImpact: polarity.financialImpact,
+            })
+          : undefined),
+    };
+  }
+
+  // 2b. Universal value-state conflict detection across ALL agreement categories:
+  // explicit absence ("no fixed date", "no warranty", "no refund", "no lock-in")
+  // vs a stated value/requirement is a DIRECT CONTRADICTION — never "missing"!
+  if (
+    (stateA === "explicit_absence" && stateB === "stated_value") ||
+    (stateB === "explicit_absence" && stateA === "stated_value")
+  ) {
+    // Do not flag aligned tax phrases like "no GST extra" (already state stated_value)
+    const absentSide = stateA === "explicit_absence" ? "Participant A" : "Participant B";
+    const absentVal = stateA === "explicit_absence" ? a : b;
+    const valueSide = stateA === "explicit_absence" ? "Participant B" : "Participant A";
+    const statedVal = stateA === "explicit_absence" ? b : a;
+    return {
+      status: "conflicting",
+      confidence: 0.95,
+      stateA,
+      stateB,
+      reason: `Direct conflict on ${term.topic}: ${valueSide} specifies "${statedVal}", while ${absentSide} explicitly states "${absentVal}".`,
+      question: buildSpecificQuestion({
+        topic: term.topic,
+        a,
+        b,
+        status: "conflicting",
+        stateA,
+        stateB,
+      }),
+      matchedBy: ["state:value-vs-absence"],
+    };
+  }
+
+  // Concrete fixed commitment vs explicitly flexible/undecided ("whenever possible", "flexible")
+  if (
+    (stateA === "flexible_undecided" && stateB === "stated_value" && hasConcreteCommitment(b)) ||
+    (stateB === "flexible_undecided" && stateA === "stated_value" && hasConcreteCommitment(a))
+  ) {
+    const flexSide = stateA === "flexible_undecided" ? "Participant A" : "Participant B";
+    const flexVal = stateA === "flexible_undecided" ? a : b;
+    const fixedSide = stateA === "flexible_undecided" ? "Participant B" : "Participant A";
+    const fixedVal = stateA === "flexible_undecided" ? b : a;
+    return {
+      status: "conflicting",
+      confidence: 0.9,
+      stateA,
+      stateB,
+      reason: `${fixedSide} expects a firm term ("${fixedVal}"), while ${flexSide} leaves ${term.topic} flexible/open-ended ("${flexVal}").`,
+      question: buildSpecificQuestion({
+        topic: term.topic,
+        a,
+        b,
+        status: "conflicting",
+        stateA,
+        stateB,
+      }),
+      matchedBy: ["state:fixed-vs-flexible"],
+    };
+  }
+
+  // Both explicitly state absence of a condition -> compatible!
+  if (stateA === "explicit_absence" && stateB === "explicit_absence") {
+    return {
+      status: "aligned",
+      confidence: 0.88,
+      stateA,
+      stateB,
+      reason: `Both sides state there is no requirement or fixed condition for ${term.topic} ("${a}" / "${b}").`,
+      matchedBy: ["state:both-absence"],
+    };
+  }
+
+  // Explicit absence ("no fixed date") vs flexible/undecided ("whenever possible"):
+  // semantically compatible on avoiding a fixed commitment, yet still open-ended.
+  if (
+    (stateA === "explicit_absence" && stateB === "flexible_undecided") ||
+    (stateB === "explicit_absence" && stateA === "flexible_undecided")
+  ) {
+    return {
+      status: "ambiguous",
+      confidence: 0.86,
+      stateA,
+      stateB,
+      reason: `Both sides avoid a fixed commitment on ${term.topic} (Participant A: "${a}"; Participant B: "${b}"). Confirm whether both accept open-ended terms or want a target window.`,
+      question: buildSpecificQuestion({
+        topic: term.topic,
+        a,
+        b,
+        status: "ambiguous",
+        stateA,
+        stateB,
+      }),
+      matchedBy: ["state:absence-vs-flexible"],
+    };
+  }
+
+  // Explicit absence vs ambiguous hedging (e.g., "no fixed date" vs "around next month")
+  if (
+    (stateA === "explicit_absence" && stateB === "ambiguous") ||
+    (stateB === "explicit_absence" && stateA === "ambiguous")
+  ) {
+    return {
+      status: "needs_confirmation",
+      confidence: 0.84,
+      stateA,
+      stateB,
+      reason: `One side states no fixed condition ("${stateA === "explicit_absence" ? a : b}") while the other gives an approximate expectation ("${stateA === "explicit_absence" ? b : a}").`,
+      matchedBy: ["state:absence-vs-ambiguous"],
+    };
+  }
+
   const secondary = compareConditions(a, b);
-  if (secondary && (!moneyA || !moneyB || (moneyA.amount === moneyB.amount && moneyA.currency === moneyB.currency))) return secondary;
+  if (secondary && (!moneyA || !moneyB || (moneyA.amount === moneyB.amount && moneyA.currency === moneyB.currency)))
+    return { ...secondary, stateA, stateB };
 
   if (moneyA && moneyB && (hasMultipleAmounts(a) || hasMultipleAmounts(b)))
-    return {status: "needs_confirmation", confidence: 0.9, reason: "Confirm each amount and what it covers.", matchedBy: ["money:multiple"]};
+    return {status: "needs_confirmation", confidence: 0.9, stateA, stateB, reason: "Confirm each amount and what it covers.", matchedBy: ["money:multiple"]};
 
   // 3. Monetary comparison
   if (moneyA && moneyB) {
@@ -700,7 +1121,20 @@ export function compareDeterministic(term: {
     const checkA = exA ? `${a} ${exA}` : a;
     const checkB = exB ? `${b} ${exB}` : b;
     const pol = polarityCheck(checkA, checkB, term.topic);
-    if (pol) return { ...pol, matchedBy: [...matchedBy, ...pol.matchedBy] };
+    if (pol) {
+      const displayA = exA && exA !== a ? `${a} ("${exA}")` : a;
+      const displayB = exB && exB !== b ? `${b} ("${exB}")` : b;
+      return {
+        ...pol,
+        stateA,
+        stateB,
+        reason:
+          pol.matchedBy[0] === "polarity:inclusion"
+            ? `Opposite inclusion terms for ${term.topic}: Participant A says ${displayA} while Participant B says ${displayB}.`
+            : pol.reason,
+        matchedBy: [...matchedBy, ...pol.matchedBy],
+      };
+    }
 
     if (hasVagueMarker(checkA) || hasVagueMarker(checkB)) {
       return {
@@ -782,12 +1216,14 @@ export function compareDeterministic(term: {
         matchedBy: [...matchedBy, "duration:exact-days"],
       };
     }
-    // 1 month vs 30 days (or 2 months vs 60 days): calendar variance — never silently conflate!
+    // 1 month vs 30 days, 3 months vs 90 days: calendar variance — ask only if precision matters!
     if ((durA.exactDays === undefined || durB.exactDays === undefined) && Math.abs(durA.daysApprox - durB.daysApprox) <= 2) {
       return {
         status: "needs_confirmation",
         confidence: 0.8,
-        reason: "Durations are nearly equivalent (calendar months vary from 28–31 days). Confirm exact day count.",
+        stateA,
+        stateB,
+        reason: `Durations are nearly equivalent (${durA.value} ${durA.unit}${durA.value === 1 ? "" : "s"} vs ${durB.value} ${durB.unit}${durB.value === 1 ? "" : "s"}; calendar months vary from 28–31 days). Confirm only if the exact day count matters.`,
         matchedBy: [...matchedBy, "duration:approx-match"],
       };
     }
@@ -876,12 +1312,25 @@ export function compareDeterministic(term: {
     };
   }
 
-  // 10. Vague / hedging markers
-  if (hasVagueMarker(a) || hasVagueMarker(b)) {
+  // 10. Vague / hedging / flexible markers (check excerpts too so extraction cannot hide hedging!)
+  const exStateA = exA ? classifyValueState(exA) : stateA;
+  const exStateB = exB ? classifyValueState(exB) : stateB;
+  if (
+    stateA === "ambiguous" ||
+    stateB === "ambiguous" ||
+    stateA === "flexible_undecided" ||
+    stateB === "flexible_undecided" ||
+    hasVagueMarker(a) ||
+    hasVagueMarker(b) ||
+    exStateA === "ambiguous" ||
+    exStateB === "ambiguous"
+  ) {
     return {
       status: "ambiguous",
       confidence: 0.86,
-      reason: "At least one side uses vague, conditional, or subjective wording that needs a concrete commitment.",
+      stateA,
+      stateB,
+      reason: `Participant A says "${a}" and Participant B says "${b}" — at least one side uses open-ended, approximate, or conditional wording that needs a concrete rule.`,
       matchedBy: ["qualifier:vague"],
     };
   }
@@ -893,12 +1342,14 @@ export function compareDeterministic(term: {
     return {
       status: "aligned",
       confidence: 0.95,
+      stateA,
+      stateB,
       reason: "Both sides state the same wording.",
       matchedBy: ["text:exact"],
     };
   }
 
-  return { matchedBy };
+  return { stateA, stateB, matchedBy };
 }
 
 /**
@@ -1013,17 +1464,67 @@ export function enrichFinancialImpacts<
   });
 }
 
-/** Verify an extracted source excerpt appears verbatim (whitespace-normalized) in the original text. */
+function normalizeForExcerptMatch(text: string): { norm: string; map: number[] } {
+  const nfc = text.normalize("NFC");
+  let norm = "";
+  const map: number[] = [];
+  let lastWasSpace = false;
+  for (let i = 0; i < nfc.length; i++) {
+    let ch = nfc[i];
+    if (ch === "\u2018" || ch === "\u2019") {
+      ch = "'";
+      lastWasSpace = false;
+    } else if (ch === "\u201C" || ch === "\u201D") {
+      ch = '"';
+      lastWasSpace = false;
+    } else if (ch === "\u2013" || ch === "\u2014") {
+      ch = "-";
+      lastWasSpace = false;
+    } else if (/\s/.test(ch)) {
+      if (lastWasSpace) continue;
+      ch = " ";
+      lastWasSpace = true;
+    } else {
+      lastWasSpace = false;
+    }
+    const lower = ch.toLowerCase();
+    for (const unit of lower) {
+      norm += unit;
+      map.push(i);
+    }
+  }
+  return { norm, map };
+}
+
+/**
+ * Verify an extracted source excerpt appears verbatim in the original text.
+ * Handles Unicode NFC normalization, smart quotes, dashes, whitespace folding,
+ * and trailing punctuation while strictly rejecting hallucinated quotes and
+ * returning the exact original substring from sourceText.
+ */
 export function verifyExcerpt(sourceText: string, candidate?: string): string {
   const excerpt = (candidate || "").trim();
-  if (!excerpt) return "";
-  const normSource = sourceText.replace(/\s+/g, " ").toLowerCase();
-  const normExcerpt = excerpt.replace(/\s+/g, " ").toLowerCase();
-  if (normSource.includes(normExcerpt)) return excerpt;
-  // Strip outer quotes if model wrapped excerpt in quotation marks
-  const unquoted = excerpt.replace(/^[“"'‘]+|[”"'’]+$/g, "").trim();
-  if (unquoted && normSource.includes(unquoted.replace(/\s+/g, " ").toLowerCase()))
-    return unquoted;
+  if (!excerpt || !sourceText) return "";
+  const nfcSource = sourceText.normalize("NFC");
+  const unquoted = excerpt
+    .replace(/^[“"'‘]+|[”"'’]+$/g, "")
+    .replace(/[.।;,]+$/g, "")
+    .trim();
+  if (!unquoted) return "";
+
+  const src = normalizeForExcerptMatch(nfcSource);
+  for (const probe of [excerpt, excerpt.replace(/^[“"'‘]+|[”"'’]+$/g, "").trim(), unquoted]) {
+    if (!probe) continue;
+    const p = normalizeForExcerptMatch(probe).norm.trim();
+    if (!p) continue;
+    const idx = src.norm.indexOf(p);
+    if (idx >= 0) {
+      const origStart = src.map[idx];
+      const origEnd = src.map[idx + p.length - 1] + 1;
+      const sliced = nfcSource.slice(origStart, origEnd).trim();
+      if (sliced) return sliced;
+    }
+  }
   return "";
 }
 

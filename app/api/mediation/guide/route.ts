@@ -82,7 +82,7 @@ export const POST = endpoint(async (req) => {
   if (data.stage === "account") {
     // Deliberately has no access to rooms, previous turns or the other account.
     const prompt =
-      "Break this single participant's deal description into one to six concise topic and value pairs. Even short fragments are meaningful. Separate goods or work, quantities, price including tax treatment, timing and conditions if present. Preserve numbers, negations, qualifiers, currency, units and dates. Never infer unstated commitments. For example, for '10 desks for INR 9000, Monday' extract Goods = 10 desks, Price = INR 9000 and Delivery = Monday. Do not answer as the other participant.";
+      "Break this single participant's deal description into one to six concise topic and value pairs. Even short fragments are meaningful. Separate goods or work, quantities, price (mention tax/GST ONLY if the description states it), timing, explicit absences (e.g. 'no fixed date', 'no warranty', 'no refund'), flexible stances (e.g. 'whenever possible', 'flexible'), and conditions if present. Preserve numbers, negations, qualifiers, brand names, currency, units and dates. Never infer unstated commitments or invent tax/GST. For example, for '10 desks for INR 9000, Monday' extract Goods = 10 desks, Price = INR 9000 and Delivery = Monday. Do not answer as the other participant.";
     const wording = "Write in " + languages[data.language] + ".";
     const toPoints = (terms: { topic: string; value: string }[]) =>
       terms

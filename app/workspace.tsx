@@ -1748,6 +1748,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
 
         {hint}
         <main className="stage-host">
+          <div className="stage-clip">
           <AnimatePresence mode="wait">
             {stage === "home" && (
               <motion.section
@@ -2406,6 +2407,7 @@ export default function Workspace({ configured }: { configured: boolean }) {
               </motion.section>
             )}
           </AnimatePresence>
+          </div>
         </main>
 
         {reconnecting && stage !== "clarify" && (

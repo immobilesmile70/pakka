@@ -24,7 +24,12 @@ import "./style.css";
 const title = "PAKKA? — Compare agreement terms in 11 languages";
 const description =
   "Describe a deal separately by voice or text. Compare prices, tax, deadlines and missing terms, then confirm the same wording together and save a PDF.";
-const logo = { url: "/logo.png", width: 512, height: 512, alt: "PAKKA? logo" };
+const previewImage = {
+  url: "/og-preview.png",
+  width: 1200,
+  height: 630,
+  alt: "PAKKA? — Two people comparing deal expectations",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://pakka-psi.vercel.app"),
@@ -38,9 +43,14 @@ export const metadata: Metadata = {
     url: "/",
     title,
     description,
-    images: [logo],
+    images: [previewImage],
   },
-  twitter: { card: "summary", title, description, images: [logo] },
+  twitter: {
+    card: "summary_large_image",
+    title,
+    description,
+    images: [previewImage],
+  },
 };
 
 export const viewport: Viewport = {

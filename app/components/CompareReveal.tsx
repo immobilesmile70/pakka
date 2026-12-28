@@ -315,6 +315,11 @@ export function CompareReveal({
                       <div>
                         <strong className="insight-label">{tx.whyFlagged}</strong>
                         <p>{row.explanation}</p>
+                        {row.status !== "aligned" && row.question && (
+                          <p className="insight-question">
+                            <strong>{row.question}</strong>
+                          </p>
+                        )}
                         {row.financialImpact && (
                           <p className="insight-math">
                             <Calculator size={13} strokeWidth={2} />

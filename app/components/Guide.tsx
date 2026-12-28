@@ -1072,6 +1072,15 @@ export function Guide(p: Props) {
                 {translation || question}
               </h1>
 
+              {!proposal &&
+                !isLocalConfirm &&
+                !isCountering &&
+                !row.value &&
+                row.status !== "aligned" &&
+                row.explanation && (
+                  <p className="guide-note">{row.explanation}</p>
+                )}
+
               {/* Local confirmation preview BEFORE sending to remote participant */}
               {isLocalConfirm ? (
                 <div className="proposal">

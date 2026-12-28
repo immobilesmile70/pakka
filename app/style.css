@@ -58,6 +58,7 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  overflow-x: clip;
   background: var(--ivory);
   color: var(--ink);
   font-family: var(--font-body);
@@ -328,13 +329,25 @@ button.wordmark:hover {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  width: min(1040px, 100%);
-  margin: 0 auto;
-  padding: 0 clamp(20px, 4vw, 40px);
+  width: 100%;
   overflow-y: auto;
+  overflow-x: clip;
+  scrollbar-gutter: stable both-edges;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--rule-strong) transparent;
+}
+
+/* Clip transient motion transforms (y/x/scale) so they never flash a scrollbar
+   on .stage-host, while still growing naturally when content truly overflows. */
+.stage-clip {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: min(1040px, 100%);
+  margin: 0 auto;
+  padding: 0 clamp(20px, 4vw, 40px);
+  overflow: clip;
 }
 
 .stage-wrap {
@@ -2305,8 +2318,10 @@ a.text-action:hover {
     overflow: visible;
   }
 
-  .stage-host {
+  .stage-host,
+  .stage-clip {
     overflow: visible;
+    scrollbar-gutter: auto;
   }
 
   .record-sheet {
@@ -2346,10 +2361,12 @@ a.text-action:hover {
     display: block;
   }
 
-  .stage-host {
+  .stage-host,
+  .stage-clip {
     width: 100%;
     padding: 0;
     overflow: visible;
+    scrollbar-gutter: auto;
   }
 
   .stage {
@@ -3378,7 +3395,8 @@ a.text-action:hover {
 }
 
 /* Editorial entry */
-.landing :is(.topbar, .stage-host, .bottombar) {
+.landing :is(.topbar, .bottombar),
+.landing .stage-clip {
   width: min(1250px, 100%);
   padding-inline: clamp(24px, 6vw, 68px);
 }
@@ -3513,7 +3531,8 @@ a.text-action:hover {
     padding: 12px 12px 6px;
     gap: 6px;
   }
-  .landing :is(.topbar, .stage-host, .bottombar) {
+  .landing :is(.topbar, .bottombar),
+  .landing .stage-clip {
     padding-inline: 16px;
   }
   .mode-choice {

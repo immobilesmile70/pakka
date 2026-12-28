@@ -47,7 +47,9 @@ export function issues(rows: Row[]) {
         (t.a || "nothing about this") +
         ". Participant B says " +
         (t.b || "nothing about this") +
-        ". " +
+        "." +
+        (t.explanation ? " " + t.explanation : "") +
+        " " +
         t.question,
     )
     .join("\n");
